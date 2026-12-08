@@ -50,13 +50,17 @@ async function syncWorldbookMounts(api,check,id,target){
   const local=id?api('getChatWorldbookName','current'):null;
   const remove=new Set();
   for(const name of new Set([...global,local])){
-    if(typeof name!=='string'||!name.startsWith('拾忆｜')||name===target)continue;
+    // Legacy books use 拾忆｜; card-based books use the character name + 记忆.
+    // Never unmount by title alone: inspect entries and only disable records owned by 拾忆.
+    if(typeof name!=='string'||(!name.startsWith('拾忆｜')&&!name.endsWith('记忆'))||name===target)continue;
     let entries;
     try { entries=await readWorldbook(api,check,name,id); }
     catch (error) {
       if (!missingWorldbook(error)) throw error;
       // Only prune dangling 拾忆 mounts; never remove or modify unrelated worldbooks.
-      remove.add(name);
+      // For legacy names the prefix itself identifies this extension. Card-name
+      // suffixes can belong to users, so do not remove an unreadable one blindly.
+      if(name.startsWith('拾忆｜'))remove.add(name);
       continue;
     }
     const managed=entries.filter(isManagedEntry);
