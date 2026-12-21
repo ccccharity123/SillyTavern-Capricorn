@@ -1,3 +1,4 @@
+import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.9';
 import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.8';
 import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.7';
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.6';
@@ -16,19 +17,19 @@ import {createVectorLane} from './vector-lane.js';
 import {createMigration,embedBatch,vectorScope} from './migration.js';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js';
-import {createMemoryData} from './memory-data.js?v=4.8.0-rc.6';
+import {createMemoryData} from './memory-data.js?v=4.8.0-rc.9';
 import {createMessageCatalog} from './message-catalog.js';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js';
 import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.5';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.8';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.9';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,hybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.8';
+import {hybrid,hybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.9';
 import {createRetrieval} from './retrieval-client.js';
 import {unified} from './unified.js';
-import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.6';
+import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
 import {table,traces,fuzzy} from './traces.js';
 import { createDossier } from './dossier.js?v=4.8.0-rc.6';
 import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.8';
@@ -174,7 +175,7 @@ export async function startMemory(shared) {
     return result;
   }
   const autoDossier=()=>ledger().entities;
-  const summaryCache=createSummaryDocCache(),entityCache=createEntityDocCache();let summaryScope='',importanceMemo;
+  const summaryCache=createSummaryDocCache(),entityCache=createEntityDocCache();let summaryScope='',importanceMemo,castMemo;
   const indexSession=globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
   function indexRevision(view,cfg){
     if(view.messageRevision==null)return null;
@@ -200,7 +201,12 @@ export async function startMemory(shared) {
         options.importance=createImportanceIndex(rows,options.causalEntities,l.rows,options.categories);
         importanceMemo=revision===null?undefined:{revision,index:options.importance};
       }
-    }else importanceMemo=undefined;
+      if(revision!==null&&castMemo?.revision===revision)options.castNetwork=castMemo.network;
+      else{
+        options.castNetwork=buildCastNetwork(options.causalEntities,l.rows);
+        castMemo=revision===null?undefined:{revision,network:options.castNetwork};
+      }
+    }else {importanceMemo=undefined;castMemo=undefined;}
     const known=cfg.weaveMode==='archive'?[]:knowledgeForCharacter(l);
     if(known.length){
       entities.push(...known);
@@ -219,6 +225,10 @@ export async function startMemory(shared) {
     if(cfg.summaryMode==='legacy')return retrieve(entities,visible,options);
     if(cfg.engine!=='hybrid')return unified(rows,entities,visible,options);
     const scene=sceneQuery(chat,corpus?corpus.sceneEntities():docs);
+    if(options.castNetwork){
+      const focus=castFocus(options.castNetwork,scene.primary);
+      scene.castQuery=scene.cue&&!focus.ids.size&&!focus.ambiguous.size?scene.context:scene.primary;
+    }
     const revision=corpus?indexRevision(view,cfg):null;
     const recall=corpus?await searchMemoryTop(scene,async query=>{
       verifySources();
@@ -239,12 +249,13 @@ export async function startMemory(shared) {
     const scores=corpus?candidates.map(doc=>recall.scores.get(doc.id)||0):recall.scores;
     const query=['expanded','deep'].includes(recall.stage)?scene.expanded:scene.primary;
     const limit=hybridBudget(budget,query,options.adaptive,recall);
-    const actor=cfg.weaveMode==='archive'?'':activeViewpoint(scope,type);
+    const requestedActor=cfg.weaveMode==='archive'?'':activeViewpoint(scope,type);
+    const actor=options.castNetwork?.canonical.get(requestedActor.normalize('NFKC').toLowerCase())===null?'':requestedActor;
     const perspective=recallViewpoint(l,actor,query,Math.min(360,Math.floor(limit*.25)));
     const roleCost=perspective.content?cost('\n\n'+perspective.content):0;
     const result=hybrid(rows,entities,query,{
       ...options, budget:limit-roleCost, adaptive:false,
-      docs:candidates, scores, sceneHints:scene.hints, recallAnchor:recall.anchor, primaryQuery:scene.primary, lexicalStore,
+      docs:candidates, scores, sceneHints:scene.hints, recallAnchor:recall.anchor, primaryQuery:scene.primary, castQuery:scene.castQuery, lexicalStore,
       echo, advance:!sameScope||state.echoTurn!==visible,
       vectorRank:cfg.vectorEnabled&&vectorHealth.ready({...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})?(ranked,query)=>vector.rank(ranked,query,{...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''},scope):null,
     });
@@ -1201,6 +1212,63 @@ export async function startMemory(shared) {
         list.append(row);}}
     search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);const priorityHint=hostDocument.createElement('p');priorityHint.className='shiyi-muted';priorityHint.textContent='重要性仅影响凝忆智能 / 深度模式的召回与摘录，星标优先，完整摘要始终保留。';container.append(search,filter,stats,priorityHint,audit,batch,batches,recover,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
   }
+  async function castReview(){
+    if(state.open)return;
+    const id=identity();if(!id)return;
+    const D=hostDocument,box=D.createElement('div'),search=D.createElement('input'),picker=D.createElement('select'),stats=D.createElement('p'),list=D.createElement('div'),more=D.createElement('button'),refresh=D.createElement('button');
+    search.placeholder='搜索人物姓名或别名';search.setAttribute('aria-label',search.placeholder);picker.setAttribute('aria-label','选择人物');
+    more.textContent='加载更多';refresh.textContent='刷新人物网络';
+    let graph,view,limit=30,personLimit=100,selected='',timer;
+    const readGraph=()=>{
+      check(id);view=readMemory();const ledger=view.ledger(),active=new Set(view.activeDossiers());
+      return buildCastNetwork(ledger.entities.filter(row=>active.has(row)),ledger.rows);
+    };
+    function jumpEdge(edge){
+      if(identity()!==id)return;
+      const live=readGraph().links.get(edge.id);
+      if(!live||live.source!==edge.source||!live.ids.includes(selected))return notice('参与记录已经变更，请刷新');
+      const source=view.provenance('table',edge.source)?.sources[0];
+      if(source&&jumpToSource(source))state.closeModal?.();
+    }
+    const render=()=>{
+      if(identity()!==id||state.disposed)return;
+      list.replaceChildren();
+      const person=graph.persons.get(selected);
+      if(!person){stats.textContent='暂无匹配的公开人物档案';more.hidden=true;return;}
+      const title=D.createElement('strong');title.textContent=person.title;list.append(title);
+      const profile=D.createElement('p');
+      profile.textContent=Object.entries(person.fields||{}).filter(([key])=>key!=='姓名').map(([key,value])=>key+'：'+(Array.isArray(value)?value.join('、'):String(value))).join('；');list.append(profile);
+      const edges=(graph.byPerson.get(selected)||[]).slice().sort((a,b)=>b.floor-a.floor||a.id.localeCompare(b.id));
+      stats.textContent=person.title+' · '+edges.length+' 条明确参与记录 · 公开档案，不代表角色知情';
+      if(graph.canonical.get(person.title.trim().normalize('NFKC').toLowerCase())===null)stats.textContent+=' · 同名待核对';
+      for(const edge of edges.slice(0,limit)){
+        const card=D.createElement('div'),label=D.createElement('strong'),text=D.createElement('p'),button=D.createElement('button');card.className='shiyi-history-item';
+        label.textContent=edge.row.kind+' · '+edge.row.title;
+        text.textContent=castLine(graph,edge)+(edge.row.status?' · 档案当前状态：'+edge.row.status:'');
+        button.textContent='查看参与记录来源';button.onclick=()=>{try{jumpEdge(edge);}catch(e){error(e);}};
+        card.append(label,text,button);list.append(card);
+      }
+      more.hidden=edges.length<=limit;
+    };
+    const peopleMore=D.createElement('button');peopleMore.textContent='加载更多人物';
+    const populate=()=>{
+      if(identity()!==id||state.disposed)return;
+      const q=search.value.trim().normalize('NFKC').toLowerCase();
+      const people=[...graph.persons.values()].filter(p=>[p.title,...(Array.isArray(p.fields?.别名)?p.fields.别名:[])].some(v=>String(v).normalize('NFKC').toLowerCase().includes(q)));
+      picker.replaceChildren();const shown=people.slice(0,personLimit);
+      if(selected&&people.some(p=>p.id===selected)&&!shown.some(p=>p.id===selected))shown.push(graph.persons.get(selected));
+      for(const person of shown){
+        const option=D.createElement('option');option.value=person.id;option.textContent=person.title;picker.append(option);
+      }
+      if(!shown.some(p=>p.id===selected))selected=shown[0]?.id||'';
+      picker.value=selected;peopleMore.hidden=people.length<=personLimit;render();
+    };
+    refresh.onclick=()=>{messageCatalog.invalidate();graph=readGraph();populate();};picker.onchange=()=>{selected=picker.value;limit=30;render();};
+    search.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{personLimit=100;limit=30;populate();},150);};
+    peopleMore.onclick=()=>{personLimit+=100;populate();};more.onclick=()=>{limit+=30;render();};
+    box.append(search,picker,peopleMore,refresh,stats,list,more);graph=readGraph();populate();
+    try{await modal('拾忆 · 人物网络',box,[{label:'关闭',value:'close'}]);}finally{clearTimeout(timer);}
+  }
   async function continuityReview(){
     if(state.open)return;
     const id=identity();if(!id)return;
@@ -1506,7 +1574,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.5</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.6</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1522,6 +1590,7 @@ export async function startMemory(shared) {
     const tableButton=hostDocument.createElement('button');tableButton.id='shiyi-table';tableButton.textContent='表格档案';$('#shiyi-settings',state.root).before(tableButton);tableButton.onclick=()=>showTables().catch(error);
     const dossierButton=hostDocument.createElement('button');dossierButton.id='shiyi-dossier';dossierButton.textContent='留痕档案';$('#shiyi-settings',state.root).before(dossierButton);dossierButton.onclick=()=>openDossier()?.catch(error);
     const continuityButton=hostDocument.createElement('button');continuityButton.id='shiyi-continuity';continuityButton.textContent='记忆核对';$('#shiyi-settings',state.root).before(continuityButton);continuityButton.onclick=()=>continuityReview().catch(error);
+    const castButton=hostDocument.createElement('button');castButton.id='shiyi-cast';castButton.textContent='人物网络';$('#shiyi-settings',state.root).before(castButton);castButton.onclick=()=>castReview().catch(error);
     state.setCollapsed = setCollapsed;
     state.tableView = tableView;
     state.openDossier = openDossier;
@@ -1594,6 +1663,7 @@ export async function startMemory(shared) {
       '本轮记忆核对提示':prepared?.conflictCount??0,
       '重点摘要召回':prepared?.priorityCount??0,
       '分级摘录':prepared?.compressedCount??0,
+      '人物参与关联':prepared?.castCount??0,
       '角色视角':prepared?.viewpoint?`${prepared.viewpoint} · ${prepared.viewpointCount} 条认知`:'公开认知',
       '检索':retrieval.info(),
       '宿主历史读取':`${messageCatalog.metrics().fullReads} 次全量 / ${messageCatalog.metrics().rangeReads} 次分段`,
