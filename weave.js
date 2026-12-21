@@ -1,4 +1,5 @@
-import {buildKnowledge,buildTraces,createKnowledgeAccumulator,createTraceAccumulator,normalize,table} from './traces.js?v=4.8.0-rc.1';
+import { hasOwn } from './compat.js';
+import {buildKnowledge,buildTraces,createKnowledgeAccumulator,createTraceAccumulator,normalize,table} from './traces.js?v=4.8.0-rc.2';
 export const kinds=['人物','关系','事件','物品','伏笔','成长','地点'];
 
 export function createLedgerProjection() {
@@ -52,11 +53,11 @@ export function knowledgeForCharacter(ledger, viewer) {
     if (belief) {
       title = belief.topic || `${character}的认知`;
       fields = { '角色': character, '人物看法（可能有误）': belief.view };
-      sourceKey = item.beliefsSource;
+      sourceKey = hasOwn(item.beliefSources||{},character)?item.beliefSources[character]:item.beliefsSource;
     } else if (item.fact && (item.public === true || character && item.knowers.includes(character))) {
       title = item.title;
       fields = { [item.public ? '已公开事实' : '该角色明确知悉的事实']: item.fact };
-      sourceKey = item.public ? item.publicDisclosureSource : item.knowersSource;
+      sourceKey = item.public ? item.publicDisclosureSource : hasOwn(item.knowerSources||{},character)?item.knowerSources[character]:item.knowersSource;
     } else continue;
     const entity = { id: item.id, kind: '认知', title, fields, sourceFloor: item.floor };
     Object.defineProperty(entity, 'sourceKey', { value: sourceKey, enumerable: false });
