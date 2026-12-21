@@ -1,5 +1,5 @@
 import { hasOwn } from './compat.js';
-import { getChatIdentity, getHostContext } from './host-context.js';
+import { getChatIdentity, getHostContext } from './host-context.js?v=4.7.0-rc.1';
 
 const FORMAT = 'capricorn-backup';
 const MUSIC_KEY = 'sound_isle_v01_library';
@@ -374,15 +374,44 @@ function musicHasChanged(stored, current) {
     Object.keys(left).some(key => !has(right, key) || JSON.stringify(left[key]) !== JSON.stringify(right[key]));
 }
 
+const recoveryKey = 'sound_isle_before_import_backup';
+
+// Detect intervening library edits without storing another complete copy.
+// Playback position changes are independent of an import.
+function libraryRevision(db) {
+  const { playback, ...settings } = db.settings || {};
+  const value = JSON.stringify({ ...db, settings });
+  let a = 2166136261, b = 5381;
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    a = Math.imul(a ^ c, 16777619);
+    b = Math.imul(b, 33) ^ c;
+  }
+  return [value.length, a, b].join('/');
+}
+
+export function undoMusicImport(storage, current, expectedSnapshot) {
+  const raw = storage.getItem(recoveryKey);
+  requireValue(raw && raw === expectedSnapshot, '还原点已变化，请重新确认');
+  const snapshot = JSON.parse(raw);
+  const live = readStoredMusic(storage);
+  requireValue(live && snapshot.after && libraryRevision(live) === snapshot.after &&
+    (!current || !musicHasChanged(live, current)), '导入后音乐库已变化，已取消撤销以保留当前数据');
+  musicData(snapshot.db);
+  const restored = { ...snapshot.db, settings: { ...snapshot.db.settings } };
+  storage.setItem(MUSIC_KEY, JSON.stringify(restored));
+  try { storage.removeItem(recoveryKey); } catch {}
+  return restored;
+}
+
 export function commitMusicBackup(storage, current, incoming) {
   // Refuse to overwrite a stored library that failed to load in the UI.
   const stored = readStoredMusic(storage);
   requireValue(!stored || !musicHasChanged(stored, current), '音乐库已变化，请刷新页面后重试');
   const next = mergeMusicBackup(current, incoming);
   if (JSON.stringify(next) === JSON.stringify(current)) return current;
-  const recoveryKey = 'sound_isle_before_import_backup';
   const previous = storage.getItem(recoveryKey);
-  storage.setItem(recoveryKey, JSON.stringify({ at: Date.now(), db: stored ?? current }));
+  storage.setItem(recoveryKey, JSON.stringify({ at: Date.now(), db: stored ?? current, after: libraryRevision(next) }));
   try { storage.setItem(MUSIC_KEY, JSON.stringify(next)); }
   catch (error) {
     if (previous === null) storage.removeItem(recoveryKey);
@@ -392,8 +421,10 @@ export function commitMusicBackup(storage, current, incoming) {
   return next;
 }
 
-export function restoreStoredMusic(storage, input) {
-  return commitMusicBackup(storage, readStoredMusic(storage) ?? { version: 1, playlists: {}, favorites: [], recent: [], processed: {}, settings: {} }, input);
+export function restoreStoredMusic(storage, input, reportChange = false) {
+  const current = readStoredMusic(storage) ?? { version: 1, playlists: {}, favorites: [], recent: [], processed: {}, settings: {} };
+  const next = commitMusicBackup(storage, current, input);
+  return reportChange && next === current ? 'unchanged' : next;
 }
 
 export function restoreAppearanceBackup(storage, { appearance, theme }) {
