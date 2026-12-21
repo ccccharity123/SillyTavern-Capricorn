@@ -10,7 +10,7 @@ function describe(value, separator = '、') {
   try { return Array.isArray(value) ? value.join(separator) : String(value); }
   catch { return ''; }
 }
-const restrictedFields = ['认知', '秘密', '客观事实', '人物认知', '知情者', '知情人'];
+const restrictedFields = ['认知', '秘密', '客观事实', '人物认知', '知情者', '知情人', '新增知情者', '移除知情者', '认知变更'];
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
 const isRestricted = row => (hasOwn(row, '公开') && row.公开 !== true) ||
   restrictedFields.some(field => hasOwn(row, field));
@@ -162,6 +162,7 @@ function newKnowledge({ id, floor, index }) {
   return {
     id: `knowledge:${floor}:${index}`, title: id, fact: '', public: false, knowers: [], beliefs: [], sources: [],
     publicDisclosureSource: null, knowersSource: null, beliefsSource: null,
+    knowerSources: {}, beliefSources: {},
   };
 }
 
@@ -176,6 +177,7 @@ function applyKnowledge(topic, { key, floor, patch }) {
       topic.knowers = [];
       topic.publicDisclosureSource = null;
       topic.knowersSource = null;
+      topic.knowerSources = {};
     }
   }
   if (hasOwn(patch, '公开')) {
@@ -185,19 +187,41 @@ function applyKnowledge(topic, { key, floor, patch }) {
   if (hasOwn(patch, '知情者')) {
     topic.knowers = Array.isArray(patch.知情者) ? [...new Set(patch.知情者.map(exactName).filter(Boolean))] : [];
     topic.knowersSource = topic.knowers.length ? key : null;
+    topic.knowerSources = Object.fromEntries(topic.knowers.map(character=>[character,key]));
   }
-  if (hasOwn(patch, '人物认知')) {
-    const beliefs = new Map();
-    if (Array.isArray(patch.人物认知)) {
-      for (const belief of patch.人物认知) {
-        if (!record(belief)) continue;
-        const character = exactName(belief.人物), view = string(belief.看法);
-        if (character) beliefs.set(character, { character, view, topic: string(belief.主题) });
-      }
+  // Optional per-person deltas. Existing full-list syntax still replaces all.
+  if (Array.isArray(patch.新增知情者) || Array.isArray(patch.移除知情者)) {
+    const sources=new Map(topic.knowers.map(character=>[character,
+      hasOwn(topic.knowerSources||{},character)?topic.knowerSources[character]:topic.knowersSource]));
+    for(const character of (Array.isArray(patch.新增知情者)?patch.新增知情者:[]).map(exactName).filter(Boolean))
+      if(!sources.has(character))sources.set(character,key);
+    for(const character of (Array.isArray(patch.移除知情者)?patch.移除知情者:[]).map(exactName).filter(Boolean))
+      sources.delete(character);
+    topic.knowers=[...sources.keys()];
+    topic.knowerSources=Object.fromEntries(sources);
+    topic.knowersSource=topic.knowers.length?key:null;
+  }
+  const updateBeliefs=(values,replace)=>{
+    const beliefs=new Map(replace?[]:topic.beliefs.map(row=>[row.character,row]));
+    const sources=new Map(replace?[]:topic.beliefs.map(row=>[row.character,
+      hasOwn(topic.beliefSources||{},row.character)?topic.beliefSources[row.character]:topic.beliefsSource]));
+    for(const belief of values){
+      if(!record(belief))continue;
+      const character=exactName(belief.人物);
+      if(!character||typeof belief.看法!=='string')continue;
+      const view=string(belief.看法);
+      if(!view){beliefs.delete(character);sources.delete(character);continue;}
+      const previous=beliefs.get(character);
+      const topicName=hasOwn(belief,'主题')?string(belief.主题):previous?.topic||'';
+      beliefs.set(character,{character,view,topic:topicName});
+      sources.set(character,key);
     }
-    topic.beliefs = [...beliefs.values()].filter(belief => belief.view);
-    topic.beliefsSource = topic.beliefs.length ? key : null;
-  }
+    topic.beliefs=[...beliefs.values()];
+    topic.beliefSources=Object.fromEntries(sources);
+    topic.beliefsSource=topic.beliefs.length?key:null;
+  };
+  if(hasOwn(patch,'人物认知'))updateBeliefs(Array.isArray(patch.人物认知)?patch.人物认知:[],true);
+  if(Array.isArray(patch.认知变更))updateBeliefs(patch.认知变更,false);
 }
 
 export function buildKnowledge(rows) {
