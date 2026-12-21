@@ -47,7 +47,7 @@ function* traceContributions(key, { floor, value }) {
 }
 
 function newTrace() {
-  return { entry: null, order: null, sources: new Set(), history: [], relationshipTimeline: [], restricted: false };
+  return { entry: null, order: null, sources: new Set(), history: [], relationshipTimeline: [], stateTimeline: [], restricted: false };
 }
 
 function applyTrace(state, contribution) {
@@ -68,6 +68,14 @@ function applyTrace(state, contribution) {
     const changes = Object.fromEntries(fields.filter(([name, value]) => ['类型','状态','变化','情感','情感变化'].includes(name) && typeof value === 'string' && value.trim()));
     if (Object.keys(changes).length) state.relationshipTimeline.push({floor, source:key, frame, current, when, changes});
   }
+  if (kind === '伏笔' || kind === '成长' || kind === '事件') {
+    const relevant=kind==='伏笔'?['状态','变化','原因','结果','后果','约定','期限','触发条件','关联事件']:
+      kind==='成长'?['状态','变化','原因','结果','后果','阶段','目标','能力','动机','领悟']:
+      ['状态','变化','原因','结果','后果','触发条件','关联事件'];
+    const changes=Object.fromEntries(fields.filter(([name,value])=>relevant.includes(name)&&
+      (typeof value==='string'&&value.trim()||Array.isArray(value)&&value.length&&value.every(v=>typeof v==='string'))));
+    if(Object.keys(changes).length)state.stateTimeline.push({floor,source:key,frame,current,when,changes});
+  }
   if (!current) return;
   if (!state.entry) {
     state.entry = { id, kind, title, people: '', auto: true, fields: {}, stateFloor: floor };
@@ -85,9 +93,9 @@ function applyTrace(state, contribution) {
   if (Array.isArray(row.人物) && people.length === row.人物.length) entry.people = people.join('、');
 }
 
-function stateTimelineCopy(items) { return items.map(item => ({...item, changes:{...item.changes}})); }
+function stateTimelineCopy(items) { return items.map(item => ({...item, changes:Object.fromEntries(Object.entries(item.changes).map(([k,v])=>[k,Array.isArray(v)?v.slice():v]))})); }
 
-function renderTrace({ entry, order, sources, history, relationshipTimeline }) {
+function renderTrace({ entry, order, sources, history, relationshipTimeline, stateTimeline }) {
   if (!entry) return null;
   return {
     order,
@@ -97,6 +105,7 @@ function renderTrace({ entry, order, sources, history, relationshipTimeline }) {
       sources: [...sources],
       history: history.slice(),
       ...(entry.kind === '关系' ? {relationshipTimeline: stateTimelineCopy(relationshipTimeline)} : {}),
+      ...(['伏笔','成长','事件'].includes(entry.kind)?{stateTimeline:stateTimelineCopy(stateTimeline)}:{}),
       status: entry.fields.状态 || '',
       body: Object.entries(entry.fields).map(([key, value]) => `${key}：${describe(value)}`).join('\n') +
         '\n\n变化记录\n' + history.join('\n'),
@@ -135,7 +144,7 @@ export function createTraceAccumulator() {
     state => ({
       ...state,
       entry: state.entry && { ...state.entry, fields: { ...state.entry.fields } },
-      sources: new Set(state.sources), history: state.history.slice(), relationshipTimeline: state.relationshipTimeline.slice(),
+      sources: new Set(state.sources), history: state.history.slice(), relationshipTimeline: state.relationshipTimeline.slice(), stateTimeline: state.stateTimeline.slice(),
     }),
     applyTrace, renderTrace);
 }
