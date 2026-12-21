@@ -65,7 +65,9 @@ function applyTrace(state, contribution) {
   const label = current && !when ? '' : `｜${frame}${when ? ` · ${when}` : ''}`;
   state.history.push(`${floor}楼${label}：${fields.map(([name, content]) => `${name}：${describe(content)}`).join('；')}`);
   if (kind === '关系') {
-    const changes = Object.fromEntries(fields.filter(([name, value]) => ['类型','状态','变化','情感','情感变化'].includes(name) && typeof value === 'string' && value.trim()));
+    const changes = Object.fromEntries(fields.filter(([name, value]) =>
+      ['类型','状态','变化','情感','情感变化','原因','结果','后果'].includes(name)&&typeof value==='string'&&value.trim()||
+      ['关联事件','前因事件','后续事件'].includes(name)&&Array.isArray(value)&&value.every(v=>typeof v==='string')));
     if (Object.keys(changes).length) state.relationshipTimeline.push({floor, source:key, frame, current, when, changes});
   }
   if (kind === '伏笔' || kind === '成长' || kind === '事件') {
