@@ -12,7 +12,7 @@ function describe(value, separator = '、') {
 }
 const restrictedFields = ['认知', '秘密', '客观事实', '人物认知', '知情者', '知情人', '新增知情者', '移除知情者', '认知变更'];
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
-const isRestricted = row => (hasOwn(row, '公开') && row.公开 !== true) ||
+export const isRestricted = row => (hasOwn(row, '公开') && row.公开 !== true) ||
   restrictedFields.some(field => hasOwn(row, field));
 const pastFrames = new Set(['过去', '倒叙', '回忆', '历史']);
 
@@ -26,7 +26,7 @@ const isCurrentFrame = frame => frame === '当前' || frame === '现在';
 
 const traceKinds = ['人物', '关系', '事件', '物品', '伏笔', '成长', '地点'];
 
-function* traceContributions(key, { floor, value }) {
+export function* traceContributions(key, { floor, value }) {
   let index = 0;
   for (const kind of traceKinds) {
     if (!Array.isArray(value[kind])) continue;
