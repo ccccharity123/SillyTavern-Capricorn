@@ -1,19 +1,20 @@
 import {indexDossierLinks} from './dossier-links.js';
 import { hasOwn } from './compat.js';
 import {fuzzy} from './traces.js';
+import {threadStatus,threadStatusOptions} from './thread-status.js';
 import { appendMemoryProvenance } from './memory-provenance.js';
 import { icon } from './icons.js';
 
 export function createDossier({D,modal,identity,check,archive,archivePatch,serial,jumpSource,notice,read}) {
  const kinds=['人物','关系','伏笔','事件','成长','物品','地点'];
- const statuses=['未解决','发展中','已回收','已废弃'];
+ const statuses=threadStatusOptions;
  const el=(tag,parent,text)=>{const n=D.createElement(tag);if(text!=null)n.textContent=text;parent?.append(n);return n;};
  const manual=()=>archive().dossier||[];
  const live=()=>read().dossierSources();
  async function edit(id,old={},seed=''){
   check(id);const box=el('div');box.className='shiyi-editor';
   const field=(label,tag,value,options)=>{const l=el('label',box,label),n=el(tag,l);if(options)for(const v of options){const o=el('option',n,v);o.value=v;}n.value=value||'';return n;};
-  const kind=field('档案类型','select',old.kind||'人物',kinds),title=field('名称 / 事件标题','input',old.title),people=field('涉及人物（可填写多人）','input',old.people),status=field('伏笔状态','select',old.status||statuses[0],statuses),body=field('身份、别名、关系变化或事件详情','textarea',old.body||seed);body.rows=9;
+  const kind=field('档案类型','select',old.kind||'人物',kinds),title=field('名称 / 事件标题','input',old.title),people=field('涉及人物（可填写多人）','input',old.people),status=field('伏笔状态','select',old.status||statuses[0],[...new Set([...statuses,...(old.status?[old.status]:[])])]),body=field('身份、别名、关系变化或事件详情','textarea',old.body||seed);body.rows=9;
   const sources=el('details',box);el('summary',sources,'关联正史记忆（可多选）');const selected=new Set(old.sources||[]);const valid=live();for(const [k,r] of valid){const l=el('label',sources);l.className='shiyi-history-head';const c=el('input',l);c.type='checkbox';c.checked=selected.has(k);c.onchange=()=>c.checked?selected.add(k):selected.delete(k);el('span',l,`${r.sourceMessage}楼 · ${r.title}`);}
   const result=await modal('留痕 · 编辑档案',box,[{label:'取消',value:'cancel'},{label:'保存',value:'save',kind:'primary'}]);if(result!=='save')return;
   if(!title.value.trim()){notice('档案名称不能为空');return;}
@@ -32,7 +33,7 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
    search.setAttribute('aria-label', search.placeholder);
    const filter = el('select', toolbar);
    filter.setAttribute('aria-label', '档案筛选');
-   for (const kind of ['全部', ...kinds, '来源失效']) el('option', filter, kind).value = kind;
+   for (const kind of ['全部', ...kinds, '待兑现伏笔', '暂停伏笔', '已结伏笔', '状态待核对', '来源失效']) el('option', filter, kind).value = kind;
    const list = el('div', box);
    list.className = 'shiyi-dossier-rows';
    let action = null, finishView;
@@ -59,7 +60,9 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
     for (const row of rows) {
      if (!fuzzy(`${row.title} ${row.people} ${row.body} ${row.status}`, query)) continue;
      const stale = (row.sources || []).some(key => !hasOwn(ledger.rows, key) && !hasOwn(summaries, key));
-     if (filter.value !== '全部' && filter.value !== row.kind && !(filter.value === '来源失效' && stale)) continue;
+     const stage=threadStatus(row.status);
+     const matchesStage=row.kind==='伏笔'&&({'待兑现伏笔':stage==='active','暂停伏笔':stage==='paused','已结伏笔':['resolved','closed'].includes(stage),'状态待核对':stage==='unknown'})[filter.value];
+     if (filter.value !== '全部' && filter.value !== row.kind && !(filter.value === '来源失效' && stale) && !matchesStage) continue;
      matched++;
      if (matched > limit) continue;
      const pinned = pins.includes(row.id);
@@ -105,25 +108,27 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
      appendMemoryProvenance(D, card, () => identity() === id && view.provenance(
       row.kind === '伏笔' ? 'foreshadow' : 'dossier', row.id, { origin }), jumpSource);
 
-     if (!stale && !manualIds.has(row.id) && row.relationshipTimeline?.length) {
+     const events=row.relationshipTimeline||row.stateTimeline;
+     if (!stale && !manualIds.has(row.id) && events?.length) {
       const timeline = el('details', card);
       timeline.className = 'cap-dossier-subbox cap-rel-box';
-      el('summary', timeline, `关系演变 · ${row.relationshipTimeline.length} 条`);
+      el('summary', timeline, `${row.kind==='关系'?'关系演变':row.kind==='伏笔'?'伏笔进展':row.kind==='成长'?'成长轨迹':'事件变化'} · ${events.length} 条`);
       timeline.addEventListener('toggle', () => {
        if (!timeline.open || timeline.dataset.loaded || identity() !== id || !active()) return;
        timeline.dataset.loaded = 'true';
        const items = el('div', timeline);
        items.className = 'cap-rel-timeline';
-       let offset = row.relationshipTimeline.length;
+       let offset = events.length;
        const more = el('button', timeline, '查看更早记录');
        more.type = 'button';
        more.className = 'cap-dossier-submore';
        const page = () => {
         if (identity() !== id || !active()) return;
         const start = Math.max(0, offset - 20);
+        const currentRows=read().ledger().rows;
         for (let i = offset - 1; i >= start; i--) {
-         const event = row.relationshipTimeline[i];
-         if (!hasOwn(read().ledger().rows, event.source)) continue;
+         const event = events[i];
+         if (!hasOwn(currentRows, event.source)) continue;
          const node = el('div', items);
          node.className = 'cap-rel-node';
          if (!event.current) node.dataset.flashback = 'true';
