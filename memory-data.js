@@ -1,8 +1,8 @@
 import { hasOwn } from './compat.js';
 import { canonicalRowsFromSources, parseMemorySource } from './canon.js';
 import { createSummaryStatistics } from './memory-route.js';
-import { createTableIndex } from './memory-table-index.js?v=4.8.0-rc.2';
-import { buildLedger, createTableCache } from './weave.js?v=4.8.0-rc.2';
+import { createTableIndex } from './memory-table-index.js?v=4.8.0-rc.3';
+import { buildLedger, createTableCache } from './weave.js?v=4.8.0-rc.3';
 
 function own(object, key) {
   return hasOwn(object, key) ? object[key] : undefined;
