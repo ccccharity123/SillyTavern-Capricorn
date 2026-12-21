@@ -1,3 +1,4 @@
+import {latestStoryClock,deadlineHint} from './story-calendar.js';
 import {indexDossierLinks} from './dossier-links.js?v=4.8.0-rc.2';
 import { hasOwn } from './compat.js';
 import {fuzzy} from './traces.js';
@@ -17,12 +18,13 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
   const field=(label,tag,value,options)=>{const l=el('label',box,label),n=el(tag,l);if(options)for(const v of options){const o=el('option',n,v);o.value=v;}n.value=value||'';return n;};
   const kind=field('档案类型','select',old.kind||'人物',kinds),title=field('名称 / 事件标题','input',old.title),people=field('涉及人物（可填写多人）','input',old.people),status=field('伏笔状态','select',old.status||statuses[0],[...new Set([...statuses,...(old.status?[old.status]:[])])]),body=field('身份、别名、关系变化或事件详情','textarea',old.body||seed);body.rows=9;
   const type=field('事项类型','select',plotType(old)||'伏笔',plotTypes);
-  const showType=()=>{type.closest('label').hidden=kind.value!=='伏笔';};
+  const deadline=field('剧情期限（可选，填写明确剧情日期或原文约定）','input',old.deadline||old.fields?.期限||'');
+  const showType=()=>{type.closest('label').hidden=deadline.closest('label').hidden=kind.value!=='伏笔';};
   kind.addEventListener('change',showType);showType();
   const sources=el('details',box);el('summary',sources,'关联正史记忆（可多选）');const selected=new Set(old.sources||[]);const valid=live();for(const [k,r] of valid){const l=el('label',sources);l.className='shiyi-history-head';const c=el('input',l);c.type='checkbox';c.checked=selected.has(k);c.onchange=()=>c.checked?selected.add(k):selected.delete(k);el('span',l,`${r.sourceMessage}楼 · ${r.title}`);}
   const result=await modal('留痕 · 编辑档案',box,[{label:'取消',value:'cancel'},{label:'保存',value:'save',kind:'primary'}]);if(result!=='save')return;
   if(!title.value.trim()){notice('档案名称不能为空');return;}
-  await serial(async()=>{check(id);const current=manual();const row={id:old.id||globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,kind:kind.value,title:title.value.trim(),people:people.value.trim(),status:status.value,...(kind.value==='伏笔'?{plotType:type.value}:{}),body:body.value.trim(),sources:[...selected],updatedAt:new Date().toISOString()};archivePatch({dossier:[...current.filter(r=>r.id!==row.id),row]});});
+  await serial(async()=>{check(id);const current=manual();const row={id:old.id||globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,kind:kind.value,title:title.value.trim(),people:people.value.trim(),status:status.value,...(kind.value==='伏笔'?{plotType:type.value,...(deadline.value.trim()?{deadline:deadline.value.trim()}:{})}:{}),body:body.value.trim(),sources:[...selected],updatedAt:new Date().toISOString()};archivePatch({dossier:[...current.filter(r=>r.id!==row.id),row]});});
  }
  async function open(present = modal, options = {}) {
   const {bindSearch, setCount, filters, active = () => true} = options;
@@ -58,7 +60,8 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
    const plotLinks=indexPlotLinks(derived,isActive,key=>hasOwn(ledger.rows,key));
    const agenda=openAgenda(rows,row=>!(row.sources||[]).some(key=>!hasOwn(ledger.rows,key)&&!hasOwn(summaries,key)));
    const pendingIds=new Set(agenda.map(row=>row.id));
-   agendaStats.textContent='未完成 '+agenda.length+' 项 · 阶段目标 '+agenda.filter(row=>plotType(row)==='阶段目标').length+' · 约定 '+agenda.filter(row=>plotType(row)==='约定').length;
+   const clock=latestStoryClock(ledger.rows);
+   agendaStats.textContent='未完成 '+agenda.length+' 项 · 阶段目标 '+agenda.filter(row=>plotType(row)==='阶段目标').length+' · 约定 '+agenda.filter(row=>plotType(row)==='约定').length+(clock?' · 截至第 '+clock.floor+' 楼 '+clock.label:'');
    let limit = 40;
    function render(reset = true) {
     if (reset) limit = 40;
@@ -104,6 +107,12 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
      const titleEl = el('strong', card, row.title);
      titleEl.className = 'cap-dossier-title';
 
+     const due=row.fields?.期限||row.deadline;
+     if(plotType(row)&&typeof due==='string'&&due.trim()){
+      const hint=pendingIds.has(row.id)?deadlineHint(due,clock):'';
+      const deadlineText=el('p',card,'剧情期限 '+due+(hint?' · '+hint:''));
+      deadlineText.className='shiyi-muted';
+     }
      if (row.people) {
       const peopleEl = el('div', card);
       peopleEl.className = 'cap-dossier-people';
