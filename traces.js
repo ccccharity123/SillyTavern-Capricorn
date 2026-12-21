@@ -92,7 +92,11 @@ function applyTrace(state, contribution) {
     }
   }
   if (string(row.状态)) entry.stateFloor = floor;
-  if (Array.isArray(row.人物) && people.length === row.人物.length) entry.people = people.join('、');
+  if (Array.isArray(row.人物) && people.length === row.人物.length) {
+    entry.people = people.join('、');
+    entry.participantSource=key;
+    entry.participantFloor=floor;
+  }
 }
 
 function stateTimelineCopy(items) { return items.map(item => ({...item, changes:Object.fromEntries(Object.entries(item.changes).map(([k,v])=>[k,Array.isArray(v)?v.slice():v]))})); }
