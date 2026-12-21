@@ -3,7 +3,7 @@ import { createScheduler, maintenancePriority } from './scheduler.js';
 import { mountPresetControls } from './preset.js';
 import { mountGlobalRegexControl } from './regex-global.js';
 import { createGenerationLifecycle } from './generation-lifecycle.js';
-import { getChatIdentity, getHostContext } from './host-context.js';
+import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context.js?v=4.7.0-rc.1';
 import {
   createBackup, parseBackup, readStoredMemory, readStoredMusic, restoreAppearanceBackup,
   restoreStoredMemory, restoreStoredMusic,
@@ -16,8 +16,8 @@ import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.6.0-rc.23.3.6';
-import { startMusic } from './music.js?v=2.7.10';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.7.0-rc.1';
+import { startMusic } from './music.js?v=2.7.11';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
 import { mountSelects, nativeSelectsEnabled, refreshSelect, setNativeSelects } from './ui-select.js';
@@ -41,7 +41,8 @@ try {
 const context = () => getHostContext(W);
 const chatIdentity = () => getChatIdentity(context());
 const scope = () => chatIdentity().scope;
-const shared = { flags, onIslandUpdate: null, scope, chatIdentity };
+const roleIdentity = () => getRoleIdentity(context());
+const shared = { roleIdentity, flags, onIslandUpdate: null, scope, chatIdentity };
 let nativeControlsCleanup;
 const selectAdapters = [];
 let settingsUi;
@@ -851,14 +852,14 @@ if (music) {
   backgroundLabel.className = 'cap-ios-row';
   const bgText = D.createElement('span');
   bgText.className = 'cap-ios-row-label';
-  bgText.textContent = 'iOS 后台播放优先';
+  bgText.textContent = '后台播放优先';
   const backgroundInput = D.createElement('input');
   backgroundInput.type = 'checkbox';
   backgroundInput.checked = music.backgroundPriority?.() === true;
   backgroundLabel.append(bgText, backgroundInput);
   musicPrefs.append(backgroundLabel);
   backgroundInput.addEventListener('change', () => music.setBackgroundPriority?.(backgroundInput.checked));
-  musicFootnote.textContent = 'iOS 后台播放优先默认关闭（保留应用内音量）。需要锁屏、后台及系统灵动岛时建议开启，再切换歌曲：使用原生音频及系统音量键。后台播放还取决于宿主权限；关闭时尝试系统播放会话与网页音量并存。更改后下一首生效。';
+  musicFootnote.textContent = '默认开启，优先使用原生音频，并在切入后台时尝试恢复意外暂停。iOS 始终使用原生音频，请用系统音量键调节。切换音频通道在下一首生效，锁屏播放受宿主权限限制。';
 } else {
   musicFootnote.textContent = '声屿已停用；重新开启将刷新页面并恢复原有歌单与设置。';
 }
@@ -870,6 +871,9 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
+    '摩羯座 4.7.0-rc.1',
+    '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
+    '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
     `声屿：${music?'已启动':'未启动'}`,
     `生成注入：${lastGeneration}`,
