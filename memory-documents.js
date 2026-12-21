@@ -1,21 +1,10 @@
-import { hasOwn, lastItem } from './compat.js';
-import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.1';
+import { hasOwn } from './compat.js';
+import {chapterSize,chapterGroups,chapterDocument} from './layers.js?v=4.8.0-rc.5';
+import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.5';
 
-const chapterSize = 12;
 const candidateChars = 512 * 1024;
 const candidateCount = 512;
 export const shardThreshold = 4000;
-
-function chapterDocument(keys, rows, name) {
-  const items = keys.map(key => rows[key]);
-  const title = name || `阶段 ${items[0].sourceMessage}–${lastItem(items).sourceMessage}`;
-  const key = JSON.stringify(keys);
-  return {
-    id: 'c:' + key, key, kind: 'chapter', sources: keys,
-    search: items.map(row => row.title + ' ' + row.content).join('\n'),
-    line: `章节｜${title}：${items.map(row => `${row.title}：${Array.from(String(row.content || '').slice(0, 200)).slice(0, 100).join('')}`).join('；')}`,
-  };
-}
 
 // Keep summary bodies in their authoritative rows. The index and ranking only request projections in bounded runs.
 export function createDocumentCorpus(rows, entities, options = {}) {
@@ -28,22 +17,16 @@ export function createDocumentCorpus(rows, entities, options = {}) {
   if (options.mode !== 'archive') {
     for (const row of entities) if (categories.has(row.kind)) entityRows.set(row.id, row);
   }
-  const summary = key => ({ ...summaryProjection(key, rows[key]), pin: !!options.meta?.[key]?.star, recent: recent.has(key) });
+  const summary = key => {
+    const doc=summaryProjection(key,rows[key]),name=options.meta?.[key]?.chapter;
+    return {...doc,search:name?name+' '+doc.search:doc.search,pin:!!options.meta?.[key]?.star,recent:recent.has(key)};
+  };
   const entity = row => ({ ...entityProjection(row, history), pin: pins.has(row.id) });
 
-  function* chapters() {
-    let group = [], name;
-    for (let i = 0; i < entries.length - chapterSize; i++) {
-      const key = entries[i];
-      const next = options.meta?.[key]?.chapter || '';
-      if (group.length && (next !== name || group.length === chapterSize)) {
-        if (group.length > 1) yield chapterDocument(group, rows, name);
-        group = [];
-      }
-      name = next;
-      group.push(key);
-    }
-    if (group.length > 1) yield chapterDocument(group, rows, name);
+  const groups=options.layers?chapterGroups(rows,options.meta,chapterSize,entries).filter(group=>group.keys.length>1):[];
+  const chapterIndex=new Map(groups.map(group=>['c:'+JSON.stringify(group.keys),group]));
+  function* chapters(){
+    for(const group of groups)yield chapterDocument(group,rows);
   }
 
   function* documents() {
@@ -56,13 +39,8 @@ export function createDocumentCorpus(rows, entities, options = {}) {
     const key = id.slice(2);
     if (id.startsWith('s:') && hasOwn(rows, key)) return summary(key);
     if (id.startsWith('e:') && entityRows.has(key)) return entity(entityRows.get(key));
-    if (!id.startsWith('c:') || !options.layers) return;
-    try {
-      const keys = JSON.parse(key);
-      if (Array.isArray(keys) && keys.length >= 2 && keys.length <= chapterSize && keys.every(key => hasOwn(rows, key))) {
-        return chapterDocument(keys, rows, options.meta?.[keys[0]]?.chapter);
-      }
-    } catch { /* Ignore invalid derived index IDs. */ }
+    const group=chapterIndex.get(id);
+    if(group)return chapterDocument(group,rows);
   }
 
   function* sceneEntities() {
@@ -76,6 +54,11 @@ export function createDocumentCorpus(rows, entities, options = {}) {
       if (!doc || chosen.has(doc.id) || chosen.size >= candidateCount) return;
       const size = doc.search.length + doc.line.length;
       if (used + size > maxChars) {
+        if(doc.kind==='chapter'){
+          doc={...doc,search:doc.search.slice(0,2048)};
+          if(used+doc.search.length+doc.line.length>maxChars)return;
+          chosen.set(doc.id,doc);used+=doc.search.length+doc.line.length;return;
+        }
         // Keep the source body available for a query-relevant summary excerpt.
         if (doc.kind !== 'summary' || chosen.size >= candidateCount - 1) return;
         const label='楼层 '+doc.floor+'｜'+(doc.storyTime||'时间未确认')+'｜'+doc.title+'：';
