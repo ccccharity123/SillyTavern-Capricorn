@@ -16,7 +16,7 @@ import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.6.0-rc.23.3.6';
 import { startMusic } from './music.js?v=2.7.10';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
