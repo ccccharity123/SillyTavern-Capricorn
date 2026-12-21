@@ -414,8 +414,8 @@ export async function startMemory(shared) {
   const oldBookName=()=>`拾忆｜角色｜${hash(characterKey())}`;
   const bookName=()=>{
     const c=context(), characterId=c.characterId??c.character_id;
-    if(c.groupId!=null&&c.groupId!=='')return oldBookName();
-    const name=String(c.characters?.[characterId]?.name||c.name2||'').trim();
+    if(chatIdentity().owner.startsWith('group:'))return oldBookName();
+    const name=String(shared.roleIdentity?.()?.name||c.characters?.[characterId]?.name||c.name2||'').trim();
     return name ? name+'记忆' : oldBookName();
   };
   const check=id=>{if(state.disposed||identity()!==id)throw Error('聊天已切换，请重试');};
