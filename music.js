@@ -1,7 +1,7 @@
 import { stripTheater } from './legacy-content.js';
 import { createPlaybackCheckpoint } from './music-checkpoint.js';
 import { createBgmIndex } from './bgm-index.js';
-import { commitMusicBackup } from './backup.js';
+import { commitMusicBackup, undoMusicImport } from './backup.js?v=4.7.0-rc.2';
 import { createLatestTask, withMusicTimeout } from './music-tasks.js';
 import { icon } from './icons.js';
 import { closeLibraryMenus, libraryButton, libraryMenu } from './ui-library.js';
@@ -506,7 +506,7 @@ async function playQueued(index,resumeAt=0,preferOnline=false){
  }else if(!ok&&!manual)throw Error('请启用网易云并填写访问密钥');if(!alive())return;if(!ok)throw Error('未能加载完整音源，请查看播放诊断');resolving=false;rememberPlay(t);storePlayback();updateMedia();render();trace('播放成功：'+actualQuality+(volumeCapability()?'':' · 当前音源请使用系统音量键'));
  }catch(e){if(!alive())return;resolving=false;audioError=e.name==='NotAllowedError'?'系统要求再次点击播放':e.message;render();trace(audioError)}
 }
-function diagnostic(){return ['声屿 2.7.11','系统媒体会话：'+(mediaSession?'支持':'不支持'),'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'音频会话错误：'+(sessionError||'无'),'宿主：'+W.navigator.userAgent,'页面状态：'+D.visibilityState,'聊天：'+chatId(),'角色识别：'+JSON.stringify(character()),'当前角色歌单：'+current,'选中歌单：'+selected,'宿主角色字段：'+JSON.stringify({characterId:context().characterId,character_id:context().character_id,name2:context().name2,groupId:context().groupId}),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(backgroundPriority()),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+mediaDiagnostic,'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog,'前后台事件：',...lifecycleLog].join('\n')}
+function diagnostic(){return ['声屿 2.7.12','系统媒体会话：'+(mediaSession?'支持':'不支持'),'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'音频会话错误：'+(sessionError||'无'),'宿主：'+W.navigator.userAgent,'页面状态：'+D.visibilityState,'聊天：'+chatId(),'角色识别：'+JSON.stringify(character()),'当前角色歌单：'+current,'选中歌单：'+selected,'宿主角色字段：'+JSON.stringify({characterId:context().characterId,character_id:context().character_id,name2:context().name2,groupId:context().groupId}),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(backgroundPriority()),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+mediaDiagnostic,'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog,'前后台事件：',...lifecycleLog].join('\n')}
 function nextTrack(direction=1){if(!queue.length){let tracks=audioTracks();if(!tracks.length)return;queue=tracks.slice();queueRevision++;queueIndex=0;queuePlaylistName=db.playlists[selected]?.name||'声屿';return playQueued(0)}let i=queueIndex;if(playMode==='shuffle'&&queue.length>1){let n=Math.floor(Math.random()*(queue.length-1));i=n>=i?n+1:n}else i=(i+direction+queue.length)%queue.length;playQueued(i)}
 async function toggleAudio(){
   manualPause=resolving||!audio.paused;
@@ -1408,6 +1408,13 @@ function restoreBackup(input){
   if(disposed)throw Error('声屿已关闭');
   const next=commitMusicBackup(W.localStorage,db,input);
   if(next===db)return 'unchanged';
+  return applyMusicLibrary(next);
+}
+function undoImport(snapshot){
+  if(disposed)throw Error('声屿已关闭');
+  return applyMusicLibrary(undoMusicImport(W.localStorage,db,snapshot));
+}
+function applyMusicLibrary(next){
   resetStoryJobs();
   stopPlaybackWork();
   playing=null;
@@ -1499,6 +1506,7 @@ W[INSTANCE]={
   backup(){return JSON.parse(JSON.stringify(db))},
   restoreBackup,
   restore:restoreBackup,
+  undoImport,
   diagnostics(){
     return {'声屿角色歌单':!character()?'等待角色':current===character()?.id&&db.playlists[current]?'已同步':'等待同步','声屿索引上次访问楼层':lastVisitCount,'声屿索引上次分片':lastSliceCount,'声屿索引作废次数':cancelledBgmScans,'声屿待稳定标签':pendingTags.size,'声屿音源加载':resolving?'进行中':'空闲'};
   },
