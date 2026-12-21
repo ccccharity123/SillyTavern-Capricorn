@@ -1,3 +1,4 @@
+import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
 import { stripTheater } from './legacy-content.js';
 import { hasOwn } from './compat.js';
 import { icon } from './icons.js';
@@ -256,8 +257,12 @@ export async function startMemory(shared) {
     saveVars({...d,archiveUI:{...d.archiveUI,...patch}});
     archiveRevision++;
   }
-  function snapshot(key,r,kind){const a=archive();const history={...a.history};history[key]=[{...r,savedAt:new Date().toISOString(),kind},...(history[key]||[])].slice(0,20);archivePatch({history});}
-  function recycle(keys,rows){const a=archive(),trash={...a.trash};for(const k of keys)if(rows[k])trash[k]={...rows[k],deletedAt:new Date().toISOString()};archivePatch({trash});}
+  function snapshot(key,r,kind){const a=archive();const history={...a.history};history[key]=[{...r,savedAt:new Date().toISOString(),kind},...(history[key]||[])].slice(0,20);return {archiveUI:{...a,history}};}
+  function currentSource(floor,key){
+    messageCatalog.touch(floor);
+    const message=messageCatalog.snapshot({reconcile:true}).get(floor);
+    if(!message||sourceKey(message)!==key)throw Error('原楼层已删除或改写，无法应用旧版本');
+  }
   function jump(floor){const el=hostDocument.querySelector(`#chat .mes[mesid="${Number(floor)}"]`);if(!el){notice('原楼层未加载，请先加载历史聊天');return false;}el.scrollIntoView({block:'center',behavior:'smooth'});return true;}
 
   const config=(d=vars().shiyi_v01||{})=>{const saved=d.settings||{};return {...settingsDefault,...saved,summaryMode:saved.summaryMode||'auto'};};
@@ -593,10 +598,11 @@ export async function startMemory(shared) {
     state.routeScope=id;state.routeMode=route.mode;state.routeProfile=route.profile;state.routeReason=route.reason;
     return {memoryView:view,cfg:{...cfg,summaryMode:route.mode,vectorEnabled:route.profile==='enhanced'}};
   }
-  function writeRows(id,rows,patch={}){
+  async function writeRows(id,rows,patch={}){
     check(id);
     const data=vars().shiyi_v01||{};
-    saveVars({...data,...patch,records:rows});
+    await saveVars({...data,...patch,records:rows});
+    check(id);
     changed();
   }
   async function addMemory(candidate,title,content,restore=false){return serial(async()=>{
@@ -610,9 +616,9 @@ export async function startMemory(shared) {
     if(restore){
       const deletedKeys={...vars().shiyi_v01?.deletedKeys};
       delete deletedKeys[candidate.key];
-      writeRows(id,rows,{deletedKeys});
+      await writeRows(id,rows,{deletedKeys});
       state.deferred.delete(candidate.id);
-    }else writeRows(id,rows);
+    }else await writeRows(id,rows);
     state.seen.add(candidate.key);
     notice('已更新当前聊天记忆');
   });}
@@ -1049,7 +1055,7 @@ export async function startMemory(shared) {
     box.innerHTML='<label>标题<input maxlength="40"></label><label>完整摘要<textarea rows="16"></textarea></label>';
     const title=$('input',box),content=$('textarea',box);title.value=r.title;content.value=r.content;
     const choice=await modal('拾忆 · 编辑记忆',box,[{label:'取消',value:'cancel'},{label:'保存修改',value:'save',kind:'primary'}]);
-    if(choice==='save'){if(!content.value.trim())throw Error('摘要不能为空');await serial(async()=>{check(id);const rows={...records()};if(!rows[key]||blocked(key))throw Error('摘要不存在');snapshot(key,rows[key],'编辑前');rows[key]={...rows[key],title:title.value.trim()||r.title,content:content.value,storyTime:parseStoryTime(content.value)};writeRows(id,rows);});notice('修改成功');}
+    if(choice==='save'){if(!content.value.trim())throw Error('摘要不能为空');await serial(async()=>{check(id);const rows={...records()};if(!rows[key]||blocked(key))throw Error('摘要不存在');currentSource(rows[key].sourceMessage,key);const patch=snapshot(key,rows[key],'编辑前');rows[key]={...rows[key],title:title.value.trim()||r.title,content:content.value,storyTime:parseStoryTime(content.value)};await writeRows(id,rows,patch);});notice('修改成功');}
     if(identity()===id&&!state.open)await manage();
     }catch(e){error(e);}
   }
@@ -1060,13 +1066,64 @@ export async function startMemory(shared) {
     const filter=hostDocument.createElement('select');for(const [v,t] of [['all','有效记忆'],['star','星标'],['inactive','非当前剧情版本'],['trash','回收站']]){const o=hostDocument.createElement('option');o.value=v;o.textContent=t;filter.append(o);}
     const stats=hostDocument.createElement('p'),list=hostDocument.createElement('div'),more=hostDocument.createElement('button'),batch=hostDocument.createElement('button');more.textContent='下一页';const previous=hostDocument.createElement('button');previous.textContent='上一页';batch.textContent='删除选中';const limit=40;let page=0,searchTimer=null;const selected=new Set();
     const button=(label,fn)=>{const b=hostDocument.createElement('button');b.textContent=label;b.onclick=async()=>{try{check(id);await fn();}catch(e){error(e);void uiAlert(e.message,{doc:hostDocument,title:'操作失败'});}};return b;};
-    async function remove(keys){if(!keys.length||!await uiConfirm(`删除选中的 ${keys.length} 条摘要？可在回收站中恢复。`,{doc:hostDocument,title:'删除摘要',danger:true,confirmText:'移入回收站'}))return;await serial(async()=>{check(id);const rows={...records()};recycle(keys,rows);markDeleted(keys);for(const k of keys)state.seen.add(k);changed();});selected.clear();render();}
-    async function restore(k,r){const m=getMessages().find(m=>m.message_id===r.sourceMessage);if(!m||`${m.message_id}:${hash(String(m.message??''))}`!==k)throw Error('原正文已变化，不能恢复旧正史');await addMemory({chat:id,id:r.sourceMessage,key:k},r.title,r.content,true);check(id);const trash={...archive().trash};delete trash[k];archivePatch({trash});render();}
-    function render(){if(identity()!==id)return;list.replaceChildren();const a=archive(),meta=a.meta||{},trash=filter.value==='trash';const active=activeRecords();const inactive=()=>Object.fromEntries(Object.entries(records()).filter(([k])=>!hasOwn(active,k)&&!blocked(k)));const rows=ordered(trash?a.trash||{}:numbered(filter.value==='inactive'?inactive():active));const q=search.value.trim().toLowerCase();const matches=rows.filter(([k,r])=>(filter.value!=='star'||meta[k]?.star)&&fuzzy(`${r.title} ${r.content} ${meta[k]?.chapter||''}`,q));stats.textContent=`有效 ${Object.keys(active).length} · 回收站 ${Object.keys(a.trash||{}).length} · 匹配 ${matches.length}`;batch.hidden=trash;page=Math.min(page,Math.max(0,Math.ceil(matches.length/limit)-1));previous.disabled=page===0;more.disabled=(page+1)*limit>=matches.length;stats.textContent+=` · 第 ${page+1}/${Math.max(1,Math.ceil(matches.length/limit))} 页 · 已选 ${selected.size}`;
+    async function remove(keys){if(!keys.length||!await uiConfirm(`删除选中的 ${keys.length} 条摘要？可在回收站中恢复。`,{doc:hostDocument,title:'删除摘要',danger:true,confirmText:'移入回收站'}))return;await serial(async()=>{check(id);const next=trashBatch(vars().shiyi_v01||{},id,keys);
+      await saveVars(next);
+      check(id);
+      for(const k of keys)state.seen.add(k);
+      changed();});selected.clear();render();}
+    const batches=hostDocument.createElement('select');
+    batches.setAttribute('aria-label','最近十次删除记录');
+    let options=[];
+    const recover=button('恢复这批摘要',async()=>{
+      const entry=options[batches.selectedIndex];
+      if(!entry)return;
+      if(!await uiConfirm('恢复本批 '+entry.keys.length+' 条摘要？来源已变或内容冲突的条目将保留在回收站。',{doc:hostDocument,title:'恢复删除记录',confirmText:'核对并恢复'}))return;
+      await restoreEntries(entry);
+    });
+    async function restoreEntries(entry){
+      const count=await serial(async()=>{
+        check(id);
+        const data=vars().shiyi_v01||{};
+        for(const key of entry.keys){
+          const floor=data.archiveUI?.trash?.[key]?.sourceMessage;
+          if(Number.isSafeInteger(floor))messageCatalog.touch(floor);
+        }
+        const source=messageCatalog.snapshot({reconcile:true});
+        const {restored,next}=recoverBatch(data,id,entry,(floor,key)=>{
+          const message=source.get(floor);
+          return message && sourceKey(message)===key;
+        });
+        if(!restored.length)return 0;
+        check(id);
+        await saveVars(next);
+        check(id);
+        for(const key of restored){
+          state.seen.add(key);
+          state.deferred.delete(next.records[key].sourceMessage);
+        }
+        changed();
+        return restored.length;
+      });
+      selected.clear();
+      render();
+      notice('已恢复 '+count+' 条，跳过 '+(entry.keys.length-count)+' 条。跳过的条目请核对原楼层及版本。');
+    }
+    function restore(k,r){return restoreEntries({scope:id,time:r.deletedAt,keys:[k]});}
+    function refreshBatches(data){
+      options=availableBatches(data,id);
+      batches.replaceChildren();
+      for(const entry of options){
+        const option=hostDocument.createElement('option');
+        option.textContent=new Date(entry.time).toLocaleString()+' · '+entry.keys.length+' 条';
+        batches.append(option);
+      }
+      batches.hidden=recover.hidden=!options.length;
+    }
+    function render(){if(identity()!==id)return;list.replaceChildren();const data=vars().shiyi_v01||{};refreshBatches(data);const a=data.archiveUI||{},meta=a.meta||{},trash=filter.value==='trash';const active=activeRecords();const inactive=()=>Object.fromEntries(Object.entries(data.records||{}).filter(([k])=>!hasOwn(active,k)&&!data.deletedKeys?.[k]));const rows=ordered(trash?a.trash||{}:numbered(filter.value==='inactive'?inactive():active));const q=search.value.trim().toLowerCase();const matches=rows.filter(([k,r])=>(filter.value!=='star'||meta[k]?.star)&&fuzzy(`${r.title} ${r.content} ${meta[k]?.chapter||''}`,q));stats.textContent=`有效 ${Object.keys(active).length} · 回收站 ${Object.keys(a.trash||{}).length} · 匹配 ${matches.length}`;batch.hidden=trash;page=Math.min(page,Math.max(0,Math.ceil(matches.length/limit)-1));previous.disabled=page===0;more.disabled=(page+1)*limit>=matches.length;stats.textContent+=` · 第 ${page+1}/${Math.max(1,Math.ceil(matches.length/limit))} 页 · 已选 ${selected.size}`;
       for(const [k,r] of matches.slice(page*limit,(page+1)*limit)){const row=hostDocument.createElement('div');row.className='shiyi-history-item';const title=hostDocument.createElement('strong');title.textContent=`${meta[k]?.star?'★ ':''}${r.title} · 第${r.sourceMessage}楼`;const text=hostDocument.createElement('p');text.textContent=r.content;const details=hostDocument.createElement('details');const summary=hostDocument.createElement('summary');summary.textContent='查看完整摘要';details.append(summary,text);row.append(title,details);
-        if(trash){row.append(button('恢复',()=>restore(k,r)));}else{const cb=hostDocument.createElement('input');cb.type='checkbox';cb.checked=selected.has(k);cb.style.width='auto';cb.onchange=()=>cb.checked?selected.add(k):selected.delete(k);row.prepend(cb);row.append(button(meta[k]?.star?'取消星标':'星标',()=>{archivePatch({meta:{...archive().meta,[k]:{...meta[k],star:!meta[k]?.star}}});changed();render();}),button('章节',async()=>{const chapter=await uiPrompt('输入章节名称（留空取消归类）：',meta[k]?.chapter||'',{doc:hostDocument,title:'设置章节',placeholder:'章节名称'});if(chapter!==null){archivePatch({meta:{...archive().meta,[k]:{...meta[k],chapter:chapter.trim()}}});changed();render();uiToast('章节已更新',{doc:hostDocument,kind:'success'});}}),button('溯源',()=>{if(jump(r.sourceMessage))state.closeModal?.();else uiToast('请先加载该历史楼层',{doc:hostDocument,kind:'warn'});}),button('编辑',()=>{state.closeModal?.();return editMemory(id,k);}),button('历史',async()=>{state.closeModal?.();const box=hostDocument.createElement('div');for(const v of archive().history?.[k]||[]){const p=hostDocument.createElement('p');p.textContent=v.savedAt+' · '+v.title+'\n'+v.content;box.append(p,button('回退此版本',async()=>{await serial(async()=>{check(id);const rows={...records()};if(!rows[k]||blocked(k))throw Error('记忆已失效');snapshot(k,rows[k],'回退前');rows[k]={...rows[k],title:v.title,content:v.content,storyTime:parseStoryTime(v.content)};writeRows(id,rows);});state.closeModal?.();}));}if(!box.children.length)box.textContent='暂无历史版本';await modal('修改历史',box,[{label:'返回',value:'close'}]);if(identity()===id&&!state.open)await manage();}),button('删除',()=>remove([k])));if(meta[k]?.chapter){const p=hostDocument.createElement('p');p.textContent='章节：'+meta[k].chapter;row.append(p);}}
+        if(trash){row.append(button('恢复',()=>restore(k,r)));}else{const cb=hostDocument.createElement('input');cb.type='checkbox';cb.checked=selected.has(k);cb.style.width='auto';cb.onchange=()=>cb.checked?selected.add(k):selected.delete(k);row.prepend(cb);row.append(button(meta[k]?.star?'取消星标':'星标',()=>{archivePatch({meta:{...archive().meta,[k]:{...meta[k],star:!meta[k]?.star}}});changed();render();}),button('章节',async()=>{const chapter=await uiPrompt('输入章节名称（留空取消归类）：',meta[k]?.chapter||'',{doc:hostDocument,title:'设置章节',placeholder:'章节名称'});if(chapter!==null){archivePatch({meta:{...archive().meta,[k]:{...meta[k],chapter:chapter.trim()}}});changed();render();uiToast('章节已更新',{doc:hostDocument,kind:'success'});}}),button('溯源',()=>{if(jump(r.sourceMessage))state.closeModal?.();else uiToast('请先加载该历史楼层',{doc:hostDocument,kind:'warn'});}),button('编辑',()=>{state.closeModal?.();return editMemory(id,k);}),button('历史',async()=>{state.closeModal?.();const box=hostDocument.createElement('div');for(const v of archive().history?.[k]||[]){const p=hostDocument.createElement('p');p.textContent=v.savedAt+' · '+v.title+'\n'+v.content;box.append(p,button('回退此版本',async()=>{await serial(async()=>{check(id);const rows={...records()};if(!rows[k]||blocked(k))throw Error('记忆已失效');currentSource(rows[k].sourceMessage,k);const patch=snapshot(k,rows[k],'回退前');rows[k]={...rows[k],title:v.title,content:v.content,storyTime:parseStoryTime(v.content)};await writeRows(id,rows,patch);});state.closeModal?.();}));}if(!box.children.length)box.textContent='暂无历史版本';await modal('修改历史',box,[{label:'返回',value:'close'}]);if(identity()===id&&!state.open)await manage();}),button('删除',()=>remove([k])));if(meta[k]?.chapter){const p=hostDocument.createElement('p');p.textContent='章节：'+meta[k].chapter;row.append(p);}}
         list.append(row);}}
-    search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);container.append(search,filter,stats,batch,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
+    search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);container.append(search,filter,stats,batch,batches,recover,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
   }
   async function settings(){
     if(state.open)return;
