@@ -424,23 +424,42 @@ export async function startMemory(shared) {
   const formatRows=rows=>Object.values(numbered(rows)).map(r=>`【${r.storyTime||'日期未识别'}｜${r.title}】\n${r.content}`).join('\n\n');
   let writes=Promise.resolve();
   function serial(fn){const task=writes.then(fn,fn);writes=task.catch(()=>{});return task;}
-  async function readArchive(id){
+  async function readArchive(id,discovered){
     check(id);
-    const data=vars().shiyi_v01||{}, name=bookName(), owner=characterKey();
+    const data=vars().shiyi_v01||{}, base=bookName(), owner=characterKey();
     const {chatId,legacyScope}=chatIdentity();
     const owns=e=>e.extra?.shiyi_owner===owner&&typeof e.extra?.shiyi_chat==='string';
     const matches=e=>owns(e)&&(e.extra.shiyi_chat===id||e.extra.shiyi_chat===legacyScope||
       (!e.extra.shiyi_chat.startsWith('[')&&e.extra.shiyi_chat.split('::').slice(1).join('::')===chatId));
     const listedNames=api('getWorldbookNames');
     if(!Array.isArray(listedNames))throw Error('无法读取世界书列表');
-    const names=[...listedNames];
-    let entries=[];
-    if(names.includes(name)){
-      try { entries=await readWorldbook(api,check,name,id); }
+    const names=[...new Set([...listedNames,...(discovered?[discovered]:[])])];
+    const suffix=hash(owner);
+    const separate=base.endsWith('记忆')
+      ? base.slice(0,-2)+'（'+suffix+'）记忆'
+      : base+'｜'+suffix;
+    // Prefer the existing card-specific book even if the first card was removed.
+    // Never adopt a book solely because its title matches.
+    let name=base, entries=[];
+    const inherited=[];
+    for(const candidate of [separate,base]){
+      if(!names.includes(candidate))continue;
+      let found;
+      try { found=await readWorldbook(api,check,candidate,id); }
       catch(error){
         if(!missingWorldbook(error))throw error;
-        // The host may still list a deleted book; allow controlled recreation below.
-        names.splice(names.indexOf(name),1);
+        names.splice(names.indexOf(candidate),1);
+        continue;
+      }
+      if(found.length&&found.every(owns)){
+        name=candidate;
+        entries=found;
+        break;
+      }
+      inherited.push(...found.filter(matches));
+      if(candidate===base){
+        if(names.includes(separate))throw Error('拾忆专属世界书名称也已被占用：'+separate);
+        name=separate;
       }
     }
     const rows={...data.records};
@@ -450,7 +469,7 @@ export async function startMemory(shared) {
       rows[key]=row;
       imported=true;
     }
-    for(const entry of entries.filter(matches)){
+    for(const entry of [...inherited,...entries.filter(matches)]){
       for(const [key,row] of Object.entries(entry.extra.shiyi_rows||{}))importRow(key,row);
     }
     // Migrate all recognized historic projection names, even after archiveVersion=2.
@@ -487,7 +506,7 @@ export async function startMemory(shared) {
     archiveCheckedScope=id;
     return book;
   }
-  async function projectLegacyWorldbook(id,active,{name,owner,names,entries,owns,matches}){
+  async function projectLegacyWorldbook(id,active,{name,owner,names,entries,owns,matches},retried=false){
     const content=formatRows(active);
     const intact=e=>String(e.content??'')===formatRows(e.extra.shiyi_rows||{});
     // Keep manually edited worldbook text and keep it out of automatic injection until reviewed.
@@ -503,6 +522,12 @@ export async function startMemory(shared) {
         let exists=false;
         try { await readWorldbook(api,check,name,id); exists=true; }
         catch(error){ if(!missingWorldbook(error))throw error; }
+        if(exists){
+          if(retried)throw Error('世界书列表正在更新，请稍后重试');
+          const refreshed=await readArchive(id,name);
+          check(id);
+          return projectLegacyWorldbook(id,active,refreshed,true);
+        }
         if(!exists){
           if(!await api('createWorldbook',name,[]))throw Error('世界书创建未成功，请检查酒馆世界书列表');
           check(id);
