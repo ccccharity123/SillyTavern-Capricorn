@@ -1,5 +1,5 @@
 import { hasOwn, lastItem } from './compat.js';
-import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.7.0-rc.5';
+import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.1';
 
 const chapterSize = 12;
 const candidateChars = 512 * 1024;
