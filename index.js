@@ -7,7 +7,8 @@ import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context
 import {
   createBackup, parseBackup, readStoredMemory, readStoredMusic, restoreAppearanceBackup,
   restoreStoredMemory, restoreStoredMusic,
-} from './backup.js';
+  undoMusicImport,
+} from './backup.js?v=4.7.0-rc.2';
 import { clearIndex } from './index-store.js';
 import { clearLexicalCache } from './lexical-store.js';
 import {fuzzy} from './traces.js';
@@ -17,7 +18,7 @@ import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
 import { detachDisabledMemory, startMemory } from './memory.js?v=4.7.0-rc.1';
-import { startMusic } from './music.js?v=2.7.11';
+import { startMusic } from './music.js?v=2.7.12';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
 import { mountSelects, nativeSelectsEnabled, refreshSelect, setNativeSelects } from './ui-select.js';
@@ -701,7 +702,7 @@ tick();
 const controls = D.createElement('div');
 controls.className = 'cap-backup';
 controls.dataset.capSettingsSection = 'backup';
-controls.innerHTML = '<h4>数据与索引</h4><button data-backup>导出统一备份</button><button data-restore>从备份恢复</button><button data-cache>重建聊天检索索引</button><input type="file" accept=".json,application/json" hidden><p data-result role="status"></p>';
+controls.innerHTML = '<h4>数据与索引</h4><button data-backup>导出统一备份</button><button data-restore>从备份恢复</button><button data-undo-music>撤销上次音乐库导入</button><button data-cache>重建聊天检索索引</button><input type="file" accept=".json,application/json" hidden><p data-result role="status"></p>';
 settings.append(controls);
 const services = D.createElement('section');
 services.className = 'cap-backup cap-ios-section';
@@ -871,7 +872,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.7.0-rc.1',
+    '摩羯座 4.7.0-rc.2',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -883,6 +884,37 @@ const updateHealth=()=>{
     ...moduleInfo,
     ...Object.entries(m.stats).map(([k,v])=>`${k}：${v.runs} 次 / 异常 ${v.errors} / 取消 ${v.cancelled||0} / 最近 ${v.lastMs}ms`),
   ].join('\n');
+};
+const copyHealth = D.createElement('button');
+copyHealth.type = 'button';
+copyHealth.textContent = '复制脱敏诊断';
+health.append(copyHealth);
+copyHealth.onclick = async () => {
+  // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
+  const report = [
+    '摩羯座 4.7.0-rc.2',
+    '拾忆启动 '+Boolean(memory && flags.memory),
+    '声屿启动 '+Boolean(music),
+    '角色识别 '+(roleIdentity()?.source || '未就绪'),
+    '聊天就绪 '+Boolean(scope()),
+    '媒体会话 '+Boolean(W.navigator.mediaSession),
+    '音频会话 '+Boolean(W.navigator.audioSession),
+    '后台优先 '+Boolean(music?.backgroundPriority?.()),
+    '歌单同步 '+(music?.diagnostics?.()['声屿角色歌单'] || '未启动'),
+    '维护错误次数 '+Object.values(maintenance.status().stats).reduce((n,x)=>n+(Number(x.errors)||0),0),
+  ].join('\n');
+  try {
+    await W.navigator.clipboard.writeText(report);
+    uiToast('已复制脱敏诊断', {doc:D});
+  } catch {
+    const fallback = health.querySelector('textarea') || D.createElement('textarea');
+    fallback.readOnly = true;
+    fallback.rows = 10;
+    fallback.value = report;
+    health.append(fallback);
+    fallback.select();
+    uiToast('请长按选中的诊断文本复制', {doc:D});
+  }
 };
 health.querySelector('button').onclick=updateHealth;
 health.addEventListener('toggle',()=>{if(health.open)updateHealth();});
@@ -978,11 +1010,23 @@ nativeControlsCleanup=mountNativeControls();
 const backupButton = controls.querySelector('[data-backup]');
 const restoreButton = controls.querySelector('[data-restore]');
 const cacheButton = controls.querySelector('[data-cache]');
+const undoButton = controls.querySelector('[data-undo-music]');
+undoButton.onclick = () => withDataOperation(async () => {
+  const raw = W.localStorage.getItem('sound_isle_before_import_backup');
+  const snapshot = raw && JSON.parse(raw);
+  if (!snapshot?.after) throw Error('暂无可撤销的导入。仅支持本版起产生变更的音乐库导入。');
+  if (!await uiConfirm('撤销 '+new Date(snapshot.at).toLocaleString()+' 的音乐库导入？播放将暂停并恢复导入前的播放记录，聊天记忆和外观保持不变。', {
+    doc: D, title: '撤销音乐库导入', confirmText: '确认撤销', danger: true,
+  })) return;
+  if (music) music.undoImport(raw);
+  else undoMusicImport(W.localStorage, null, raw);
+  result('已撤销上次音乐库导入。');
+});
 let dataOperation = false;
 async function withDataOperation(action) {
   if (dataOperation) return;
   dataOperation = true;
-  const buttons = [backupButton, restoreButton, cacheButton];
+  const buttons = [backupButton, restoreButton, cacheButton, undoButton];
   for (const button of buttons) button.disabled = true;
   try {
     await action();
@@ -1029,8 +1073,8 @@ file.onchange = () => withDataOperation(async () => {
       return report?.changed ? `已补齐 ${report.recordsAdded ?? 0} 条摘要${conflicts}` : `无需补齐${conflicts}`;
     }],
     backup.music && ['音乐库', async () => {
-      await (music ? music.restoreBackup(backup.music) : restoreStoredMusic(W.localStorage, backup.music));
-      return '已保留现有条目并补齐缺项';
+      const change = await (music ? music.restoreBackup(backup.music) : restoreStoredMusic(W.localStorage, backup.music, true));
+      return change === 'unchanged' ? '无需补齐' : '已补齐缺项，可撤销本次音乐库导入';
     }],
     (backup.appearance || backup.theme) && ['外观', async () => {
       const report = restoreAppearanceBackup(W.localStorage, backup);
@@ -1047,6 +1091,10 @@ file.onchange = () => withDataOperation(async () => {
   if (!await uiConfirm(`恢复${areas.map(([name])=>name).join('、')}？现有记录优先，缺失项目将从备份补入。`, { doc: D, title: '恢复统一备份', confirmText: '开始恢复' })) return;
   const messages = [];
   for (const [name, apply] of areas) {
+    if (requestedScope !== scope()) {
+      messages.push('聊天已切换，已停止后续恢复');
+      break;
+    }
     try {
       messages.push(`${name}：${await apply()}`);
     } catch (error) {
