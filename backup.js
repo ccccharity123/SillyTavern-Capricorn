@@ -1,5 +1,5 @@
 import { hasOwn } from './compat.js';
-import { getChatIdentity, getHostContext } from './host-context.js?v=4.7.0-rc.1';
+import { getChatIdentity, getHostContext } from './host-context.js?v=4.8.0-rc.10';
 
 const FORMAT = 'capricorn-backup';
 const MUSIC_KEY = 'sound_isle_v01_library';

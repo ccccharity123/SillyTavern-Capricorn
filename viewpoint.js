@@ -10,7 +10,7 @@ export function viewpointName(value) {
 export function speakingCharacter(context, type = 'normal') {
   const group = context.groupId ?? context.group_id;
   const character = context.characterId ?? context.character_id;
-  if ((group != null && group !== '' && group !== false && group !== -1) || character == null || character === '' || character === false || character === -1) return '';
+  if ((group != null && group !== '' && group !== false && group !== -1 && group !== '-1') || character == null || character === '' || character === false || character === -1 || character === '-1') return '';
   if (!['normal', 'continue', 'swipe', 'regenerate'].includes(type)) return '';
   const cardName=viewpointName(context.characters?.[character]?.name);
   const reported=viewpointName(context.name2);

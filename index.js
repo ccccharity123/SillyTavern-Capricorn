@@ -3,12 +3,12 @@ import { createScheduler, maintenancePriority } from './scheduler.js';
 import { mountPresetControls } from './preset.js?v=4.8.0-rc.9';
 import { mountGlobalRegexControl } from './regex-global.js';
 import { createGenerationLifecycle } from './generation-lifecycle.js';
-import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context.js?v=4.7.0-rc.1';
+import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context.js?v=4.8.0-rc.10';
 import {
   createBackup, parseBackup, readStoredMemory, readStoredMusic, restoreAppearanceBackup,
   restoreStoredMemory, restoreStoredMusic,
   undoMusicImport,
-} from './backup.js?v=4.8.0-rc.8';
+} from './backup.js?v=4.8.0-rc.10';
 import { clearIndex } from './index-store.js';
 import { clearLexicalCache } from './lexical-store.js';
 import {fuzzy} from './traces.js';
@@ -17,15 +17,15 @@ import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.0-rc.9';
-import { startMusic } from './music.js?v=2.7.12';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.0-rc.10';
+import { startMusic } from './music.js?v=2.7.13';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
 import { mountSelects, nativeSelectsEnabled, refreshSelect, setNativeSelects } from './ui-select.js';
 import { popover } from './ui-popover.js';
 import { mountSettings } from './ui-settings.js';
 import { viewport } from './viewport.js';
-import { mountMemoryDock } from './ui-memory-dock.js';
+import { mountMemoryDock } from './ui-memory-dock.js?v=4.8.0-rc.10';
 import { attachSegmentSlider, prefersReducedMotion } from './ui-motion.js';
 import { uiAlert, uiConfirm, uiToast } from './ui-dialog.js';
 import { createSpotlight } from './ui-spotlight.js';
@@ -747,6 +747,9 @@ memoryPanel.innerHTML = `
     <button type="button" class="cap-ios-action-row" data-mem-action="import"><span class="cap-ios-row-ico">${icon('folder-open', 16)}</span><span class="cap-ios-row-label">全量检测 / 历史补录</span><span class="cap-ios-row-chev">${icon('right', 14)}</span></button>
     <button type="button" class="cap-ios-action-row" data-mem-action="archive"><span class="cap-ios-row-ico">${icon('archive', 16)}</span><span class="cap-ios-row-label">正文归档与隐藏</span><span class="cap-ios-row-chev">${icon('right', 14)}</span></button>
     <button type="button" class="cap-ios-action-row" data-mem-action="manage"><span class="cap-ios-row-ico">${icon('list', 16)}</span><span class="cap-ios-row-label">剧情档案管理与回收站</span><span class="cap-ios-row-chev">${icon('right', 14)}</span></button>
+    <button type="button" class="cap-ios-action-row" data-mem-action="stages"><span class="cap-ios-row-ico">${icon('note', 16)}</span><span class="cap-ios-row-label">时间轴 / 阶段回顾</span><span class="cap-ios-row-chev">${icon('right', 14)}</span></button>
+    <button type="button" class="cap-ios-action-row" data-mem-action="cast"><span class="cap-ios-row-ico">${icon('user-list', 16)}</span><span class="cap-ios-row-label">人物网络</span><span class="cap-ios-row-chev">${icon('right', 14)}</span></button>
+    <button type="button" class="cap-ios-action-row" data-mem-action="continuity"><span class="cap-ios-row-ico">${icon('check', 16)}</span><span class="cap-ios-row-label">记忆核对</span><span class="cap-ios-row-chev">${icon('right', 14)}</span></button>
     <button type="button" class="cap-ios-action-row" data-mem-action="settings"><span class="cap-ios-row-ico">${icon('sliders-horizontal', 16)}</span><span class="cap-ios-row-label">拾忆核心与向量设置</span><span class="cap-ios-row-chev">${icon('right', 14)}</span></button>
   </div>
   <p class="cap-ios-footnote">便签、随层表格与留痕档案共享同一份聊天记忆；已启动的拾忆可免刷新暂停与恢复；首次启用及声屿开关仍需刷新。历史数据保留。</p>
@@ -786,15 +789,17 @@ for (const button of memoryPanel.querySelectorAll('[data-view]')) {
     else if (memory) { memory.setCollapsed?.(false); memoryDock?.open?.(); }
   });
 }
+function triggerMemoryAction(action) {
+  if (!flags.memory || !memory) return;
+  if (action === 'recall') { recall?.open(); return; }
+  if (!memoryDock?.trigger?.(action)) memory.root?.querySelector('#shiyi-' + action)?.click();
+}
 for (const button of memoryPanel.querySelectorAll('[data-mem-action]')) {
   button.disabled = !memory;
   button.addEventListener('click', () => {
     const action = button.dataset.memAction;
     close(true);
-    if (!flags.memory || !memory) return;
-    if (action === 'recall') { recall?.open(); return; }
-    if (memoryDock?.trigger) memoryDock.trigger(action);
-    else memory.root?.querySelector('#shiyi-' + action)?.click();
+    triggerMemoryAction(action);
   });
 }
 musicPanel.querySelector('[data-open-music]').disabled = !music;
@@ -872,7 +877,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.8.0-rc.9',
+    '摩羯座 4.8.0-rc.10',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -892,7 +897,7 @@ health.append(copyHealth);
 copyHealth.onclick = async () => {
   // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
   const report = [
-    '摩羯座 4.8.0-rc.9',
+    '摩羯座 4.8.0-rc.10',
     '拾忆启动 '+Boolean(memory && flags.memory),
     '声屿启动 '+Boolean(music),
     '角色识别 '+(roleIdentity()?.source || '未就绪'),
@@ -1233,6 +1238,9 @@ spotlight = createSpotlight({
       { group: '拾忆 · 剧情记忆', title: '全量检测 / 补录历史', subtitle: '扫描历史楼层补齐未归档摘要', icon: 'folder-open', keywords: 'scan import 扫描 补录 历史', hidden: !memReady, action: () => { close(true); memoryDock?.trigger?.('import'); } },
       { group: '拾忆 · 剧情记忆', title: '正文归档与隐藏', subtitle: '预览并手动隐藏已归档旧楼层', icon: 'archive', keywords: 'archive hide 归档 隐藏 正文', hidden: !memReady, action: () => { close(true); memoryDock?.trigger?.('archive'); } },
       { group: '拾忆 · 剧情记忆', title: '剧情档案管理与回收站', subtitle: '批量删除、星标、章节与历史回退', icon: 'list', keywords: 'manage trash 管理 回收站 章节', hidden: !memReady, action: () => { close(true); memoryDock?.trigger?.('manage'); } },
+      { group: '拾忆 · 剧情记忆', title: '时间轴 / 阶段回顾', subtitle: '按剧情日期、阶段或章节查看记忆', icon: 'note', keywords: 'stages', hidden: !memReady, action: () => { close(true); triggerMemoryAction('stages'); } },
+      { group: '拾忆 · 剧情记忆', title: '人物网络', subtitle: '检视人物和关系', icon: 'user-list', keywords: 'cast', hidden: !memReady, action: () => { close(true); triggerMemoryAction('cast'); } },
+      { group: '拾忆 · 剧情记忆', title: '记忆核对', subtitle: '核对冲突和来源', icon: 'check', keywords: 'continuity', hidden: !memReady, action: () => { close(true); triggerMemoryAction('continuity'); } },
       { group: '拾忆 · 剧情记忆', title: '拾忆核心与向量设置', subtitle: '标签、记忆运行模式、预算与向量 API', icon: 'sliders-horizontal', keywords: 'vector budget engine 向量 预算 凝忆', hidden: !memReady, action: () => { close(true); memoryDock?.trigger?.('settings'); } },
 
       { group: '声屿 · 音乐', title: '本地 / 角色曲库', subtitle: '管理角色歌单、手动音源与封面', icon: 'library', keywords: 'library playlist 曲库 歌单 封面', hidden: !music, action: () => openHub('library') },

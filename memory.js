@@ -33,7 +33,7 @@ import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
 import {table,traces,fuzzy} from './traces.js';
 import { createDossier } from './dossier.js?v=4.8.0-rc.6';
 import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.8';
-import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.2';
+import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.10';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
 const missingWorldbook = error => /未能找到世界书|找不到世界书|世界书不存在|worldbook[^\\n]{0,80}(?:not found|does not exist)|(?:not found|does not exist)[^\\n]{0,80}worldbook/i.test(String(error?.message ?? error));
@@ -1590,6 +1590,7 @@ export async function startMemory(shared) {
     const tableButton=hostDocument.createElement('button');tableButton.id='shiyi-table';tableButton.textContent='表格档案';$('#shiyi-settings',state.root).before(tableButton);tableButton.onclick=()=>showTables().catch(error);
     const dossierButton=hostDocument.createElement('button');dossierButton.id='shiyi-dossier';dossierButton.textContent='留痕档案';$('#shiyi-settings',state.root).before(dossierButton);dossierButton.onclick=()=>openDossier()?.catch(error);
     const continuityButton=hostDocument.createElement('button');continuityButton.id='shiyi-continuity';continuityButton.textContent='记忆核对';$('#shiyi-settings',state.root).before(continuityButton);continuityButton.onclick=()=>continuityReview().catch(error);
+    const stagesButton=hostDocument.createElement('button');stagesButton.id='shiyi-stages';stagesButton.textContent='时间轴 / 阶段回顾';$('#shiyi-settings',state.root).before(stagesButton);stagesButton.onclick=()=>timeline().catch(error);
     const castButton=hostDocument.createElement('button');castButton.id='shiyi-cast';castButton.textContent='人物网络';$('#shiyi-settings',state.root).before(castButton);castButton.onclick=()=>castReview().catch(error);
     state.setCollapsed = setCollapsed;
     state.tableView = tableView;

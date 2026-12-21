@@ -5,6 +5,12 @@ import { viewport } from './viewport.js';
 import { attachSegmentSlider, prefersReducedMotion } from './ui-motion.js';
 import { uiToast } from './ui-dialog.js';
 
+export const managementSections = [
+  { heading: '剧情采集与归档', entries: [['review', 'check'], ['scan', 'search'], ['import', 'folder-open'], ['archive', 'archive']] },
+  { heading: '剧情分析', entries: [['stages', 'note'], ['cast', 'user-list'], ['continuity', 'check']] },
+  { heading: '管理与配置', entries: [['manage', 'user-list'], ['recall', 'sparkle'], ['settings', 'settings']] },
+];
+
 const destinations = [
   ['timeline', '便签', '搜索剧情便签', 'note'],
   ['table', '表格', '搜索人物、事件或字段', 'table'],
@@ -223,10 +229,7 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
     recall.textContent = '回响';
     recall.onclick = openRecall;
   }
-  const managementSections = [
-    { heading: '剧情采集与归档', entries: [['review', 'check'], ['scan', 'search'], ['import', 'folder-open'], ['archive', 'archive']] },
-    { heading: '管理与配置', entries: [['manage', 'user-list'], ['recall', 'sparkle'], ['settings', 'settings']] },
-  ];
+
   function closeFallback() {
     tools.hidden = true;
     more.setAttribute('aria-expanded', 'false');

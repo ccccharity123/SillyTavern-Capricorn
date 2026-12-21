@@ -2,7 +2,7 @@ export function getHostContext(host) {
   return host.SillyTavern?.getContext?.() ?? {};
 }
 
-const present = value => value != null && value !== '' && value !== false && value !== -1;
+const present = value => value != null && value !== '' && value !== false && value !== -1 && value !== '-1';
 
 export function getRoleIdentity(context) {
   const group = context.groupId ?? context.group_id;
@@ -12,13 +12,21 @@ export function getRoleIdentity(context) {
     return { owner: id, id, name: row?.name || context.group?.name || '群聊', source: '群聊' };
   }
   const raw = context.characterId ?? context.character_id;
+  if (raw === -1 || raw === '-1') return null;
   let index = present(raw) ? raw : undefined;
-  let card = context.characters?.[index] ?? context.character;
+  const cards = context.characters || {};
+  const indexed = index == null ? undefined : cards[index];
+  // A populated card collection without the selected index is a transitional host state.
+  if (index != null && Object.keys(cards).length && !indexed) return null;
+  let card = indexed ?? context.character;
+  const reported = String(context.name2 || '').trim();
+  // Do not attach the old chat to a different known card during host updates.
+  if (card?.name && reported && card.name !== reported &&
+      Object.values(cards).some(row => row?.name === reported)) return null;
   const name = String(card?.name || context.name2 || '').trim();
   if (!card && index == null && (!name || ['{{char}}','SillyTavern','Assistant'].includes(name))) return null;
   let duplicate = false;
   if (name && (!card?.avatar || card.avatar === 'none')) {
-    const cards = context.characters || {};
     let match;
     for (const key in cards) {
       if (cards[key]?.name !== name) continue;
