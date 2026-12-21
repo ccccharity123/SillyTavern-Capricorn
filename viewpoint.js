@@ -1,6 +1,6 @@
 import { hasOwn } from './compat.js';
 import { cost, tokenize } from './hybrid.js';
-import { knowledgeForCharacter } from './weave.js';
+import { knowledgeForCharacter } from './weave.js?v=4.8.0-rc.2';
 
 export function viewpointName(value) {
   const name = typeof value === 'string' ? value.trim().normalize('NFKC') : '';
@@ -10,9 +10,12 @@ export function viewpointName(value) {
 export function speakingCharacter(context, type = 'normal') {
   const group = context.groupId ?? context.group_id;
   const character = context.characterId ?? context.character_id;
-  if ((group != null && group !== '') || character == null || character === '') return '';
+  if ((group != null && group !== '' && group !== false && group !== -1) || character == null || character === '' || character === false || character === -1) return '';
   if (!['normal', 'continue', 'swipe', 'regenerate'].includes(type)) return '';
-  return viewpointName(context.name2 || context.characters?.[character]?.name);
+  const cardName=viewpointName(context.characters?.[character]?.name);
+  const reported=viewpointName(context.name2);
+  if(cardName&&reported&&cardName!==reported)return '';
+  return cardName||reported;
 }
 
 export function recallViewpoint(ledger, actor, query, budget) {
