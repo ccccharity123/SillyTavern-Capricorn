@@ -1,6 +1,7 @@
 import { hasOwn, lastItem } from './compat.js';
 import {chapters} from './layers.js';
-import {selectForeshadow} from './foreshadow.js';
+import {selectForeshadow} from './foreshadow.js?v=4.8.0-rc.1';
+import {threadStatus} from './thread-status.js';
 // Independent lexical retrieval: BM25 + entity matching + bounded conversational carryover.
 const encoder=new TextEncoder();
 export const cost=s=>Math.ceil(encoder.encode(s).length/2);
@@ -70,7 +71,7 @@ export function createEntityDocCache(maxEntries=4000,maxChars=4000000){
   const cache=new Map();let chars=0;
   return {clear(){cache.clear();chars=0;},get(row,limit){
     const key=JSON.stringify([row.id,limit]);
-    const signature=JSON.stringify([row.kind,row.title,row.fields,row.body && !row.fields ? row.body : null,row.status,row.people,row.stateFloor,row.sources,limit?(relationshipHistory(row,limit)||(row.history||[]).slice(-limit)):[]]);
+    const signature=JSON.stringify([row.kind,row.title,row.fields,row.body && !row.fields ? row.body : null,row.status,row.people,row.stateFloor,row.sources,limit?(transitionHistory(row,limit)||(row.history||[]).slice(-limit)):[]]);
     const old=cache.get(key);
     if(old?.signature===signature){cache.delete(key);cache.set(key,old);return old.doc;}
     if(old){chars-=old.size;cache.delete(key);}
@@ -81,18 +82,22 @@ export function createEntityDocCache(maxEntries=4000,maxChars=4000000){
   }};
 }
 export function relationshipHistory(row,limit){
-  if(!limit||row.kind!=='关系'||!Array.isArray(row.relationshipTimeline))return null;
+  return row.kind==='关系'?transitionHistory(row,limit):null;
+}
+export function transitionHistory(row,limit){
+  const timeline=row.kind==='关系'?row.relationshipTimeline:row.stateTimeline;
+  if(!limit||!Array.isArray(timeline))return null;
   const history=[];
   let previous;
-  for(let i=row.relationshipTimeline.length-1;i>=0&&history.length<limit;i--){
-    const item=row.relationshipTimeline[i];
+  for(let i=timeline.length-1;i>=0&&history.length<limit;i--){
+    const item=timeline[i];
     if(!item?.changes||!Number.isSafeInteger(item.floor))continue;
-    const changes=Object.entries(item.changes).filter(([,v])=>typeof v==='string'&&v.trim()).sort(([a],[b])=>a.localeCompare(b));
+    const changes=Object.entries(item.changes).filter(([,v])=>(typeof v==='string'&&v.trim()||Array.isArray(v)&&v.length)).sort(([a],[b])=>a.localeCompare(b));
     if(!changes.length)continue;
     const signature=JSON.stringify([item.current===true,item.frame,changes]);
     if(signature===previous)continue;
     previous=signature;
-    history.push(item.floor+'楼｜'+(item.current?'当时状态':item.frame||'历史')+(item.when?' · '+item.when:'')+'：'+changes.map(([k,v])=>k+'：'+v).join('；'));
+    history.push(item.floor+'楼｜'+(item.current?'当时状态':item.frame||'历史')+(item.when?' · '+item.when:'')+'：'+changes.map(([k,v])=>k+'：'+val(v)).join('；'));
   }
   return history.length?history.reverse():null;
 }
@@ -102,7 +107,7 @@ export function entityProjection(row,limit){
           .map(([key, value]) => `${key}：${val(value)}`).join('；')
         : row.body || '';
       const current = norm(fields);
-      const transitions=relationshipHistory(row,limit);
+      const transitions=transitionHistory(row,limit);
       const history = transitions || (limit ? (row.history || []).slice(-limit).filter(text => !current || !norm(text).includes(current)) : []);
       const status = String(row.fields?.状态 || row.status || '').trim().normalize('NFKC');
       const thread = row.kind === '伏笔' ? {
@@ -113,7 +118,7 @@ export function entityProjection(row,limit){
       const currentLine = `${row.kind}｜${row.title}：${fields}`;
       return {
         id: 'e:' + row.id, key: row.id, kind: 'entity', thread, ...entityScene(row),
-        mainline: !!thread && ['未解决', '发展中'].includes(status),
+        mainline: !!thread && threadStatus(status)==='active',
         sources: row.sources, search: [row.title, fields, ...history].join(' '),
         currentLine, line: currentLine + (history.length ? '；历史变化（非当前状态）：' + history.join('；') : ''),
       };
@@ -200,6 +205,7 @@ export function hybrid(rows, entities, query, opt = {}) {
   const candidates = [];
   for (const doc of docs) {
     const threadReason = threads.get(doc.id);
+    if(doc.thread&&!doc.mainline&&!doc.pin&&!directIds.has(doc.id)&&!(rank.get(doc.id)<=5))continue;
     if (doc.mainline && !threadReason) continue;
     const focus = doc.names?.some(name => opt.sceneHints?.includes(name));
     const exact = directIds.has(doc.id);
