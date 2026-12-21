@@ -1,11 +1,11 @@
 {
   "name": "capricorn-tavern-extension",
-  "version": "4.8.0-rc.10",
+  "version": "4.8.0-rc.11",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.mjs",
-    "test:stress": "node --test tests/memory-priority.mjs tests/recall-stability.mjs tests/cast-network.mjs tests/continuity.mjs",
+    "test:stress": "node --test tests/memory-priority.mjs tests/recall-stability.mjs tests/cast-network.mjs tests/continuity.mjs tests/message-catalog.mjs tests/memory-integrity.mjs",
     "test:release": "npm test && node --check index.js"
   },
   "engines": {

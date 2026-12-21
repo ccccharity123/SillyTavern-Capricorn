@@ -62,3 +62,30 @@ test('batch import preserves existing records, rejects stale sources and clears 
  assert.equal(data.deletedKeys[keys[1]],true);
  assert.equal(result.archiveUI.meta.star,true);
 });
+
+import {recoverReview} from '../memory-integrity.js';
+test('failed review retains edited draft without auto-confirming',async()=>{
+ const candidate={chat:'A',id:1,content:'original'};
+ const deferred=new Map(),reported=[];
+ const result=await recoverReview(candidate,{
+  run:async c=>{c.draftTitle='edited';c.draftContent='edited text';throw Error('write failed');},
+  current:c=>c.chat==='A',defer:c=>deferred.set(c.id,c),report:e=>reported.push(e.message),
+ });
+ assert.equal(result,false);
+ assert.equal(deferred.get(1).draftContent,'edited text');
+ assert.equal(deferred.get(1).content,'original');
+ assert.deepEqual(reported,['write failed']);
+});
+test('review recovery never puts old chat candidate in new chat',async()=>{
+ let scope='A',deferred=0;
+ await recoverReview({chat:'A',id:1},{
+  run:async()=>{scope='B';throw Error('switch');},current:c=>c.chat===scope,
+  defer:()=>deferred++,report:()=>{},
+ });
+ assert.equal(deferred,0);
+});
+test('health audit does not count inconsistent stored source hash as active',()=>{
+ const data={records:{'1:ABCD1234':{sourceMessage:1,sourceHash:'BAD00000',content:'text'},'2:ABCD1234':{sourceMessage:3,content:'bad floor'},'4:ABCD1234':{sourceMessage:4,sourceHash:'ABCD1234',content:'valid'}}};
+ const result=auditMemory(data,f=>f+':ABCD1234');
+ assert.equal(result.invalid,2);assert.equal(result.active,1);
+});

@@ -4,7 +4,7 @@ import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.6';
 import {chapterGroups} from './layers.js?v=4.8.0-rc.5';
 import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
-import { sameSources, createScanRetry, auditMemory, planSummaryImport } from './memory-integrity.js';
+import { sameSources, createScanRetry, auditMemory, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
 import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
 import { stripTheater } from './legacy-content.js';
 import { hasOwn } from './compat.js';
@@ -18,7 +18,7 @@ import {createMigration,embedBatch,vectorScope} from './migration.js';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js';
 import {createMemoryData} from './memory-data.js?v=4.8.0-rc.9';
-import {createMessageCatalog} from './message-catalog.js';
+import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.11';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js';
 import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.5';
@@ -32,7 +32,7 @@ import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
 import {table,traces,fuzzy} from './traces.js';
 import { createDossier } from './dossier.js?v=4.8.0-rc.6';
-import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.8';
+import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.10';
 import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.10';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
@@ -128,11 +128,15 @@ export async function startMemory(shared) {
   const vars=()=>api('getVariables',{type:'chat'})||{};
   const saveVars=patch=>api('replaceVariables',{...vars(),shiyi_v01:patch},{type:'chat'});
   const blocked=key=>!!vars().shiyi_v01?.deletedKeys?.[key];
-  const markDeleted=(keys)=>{
+  const markDeleted=(id,keys)=>serial(async()=>{
+    check(id);
+    for(const key of keys)currentSource(Number(key.split(':')[0]),key);
     const d=vars().shiyi_v01||{};
-    saveVars({...d,deletedKeys:{...d.deletedKeys,...Object.fromEntries(keys.map(k=>[k,true]))}});
-    archiveRevision++;
-  };
+    await saveVars({...d,deletedKeys:{...d.deletedKeys,...Object.fromEntries(keys.map(k=>[k,true]))}});
+    check(id);
+    if(keys.some(key=>!blocked(key)))throw Error('摘要拒绝标记未保存，请重试');
+    changed();
+  });
   let archiveRevision=0, projectedRevision='', archiveCheckedScope='', persistedTableScope='', persistedTableRevision;
   const changed=()=>{archiveRevision++;state.onChange?.();};
   const archive=()=>vars().shiyi_v01?.archiveUI||{};
@@ -609,24 +613,42 @@ export async function startMemory(shared) {
       await writeRows(id,rows,{deletedKeys});
       state.deferred.delete(candidate.id);
     }else await writeRows(id,rows);
+    const persisted=records()[candidate.key];
+    if(!persisted||persisted.title!==title||persisted.content!==content||blocked(candidate.key))throw Error('摘要写入未确认，请重试');
     state.seen.add(candidate.key);
     notice('已更新当前聊天记忆');
   });}
-  async function review(candidate){
-    if(state.disposed||identity()!==candidate.chat||blocked(candidate.key))return;
-    const n=Object.values(records()).filter(r=>r.sourceMessage<candidate.id).length+1;
-    const wrap=hostDocument.createElement('div');
-    wrap.innerHTML=`<p class="shiyi-muted">来源：第 ${candidate.id} 楼 · 注入前请核对正史</p><label>记忆标题<input id="shiyi-title" maxlength="40" value="剧情摘要 ${n}"></label><label>记忆内容<textarea id="shiyi-content" rows="10"></textarea></label>`;
-    $('#shiyi-title',wrap).value=candidate.content.match(/^\s*标题[：:]\s*([^\n]+)/m)?.[1]?.trim().slice(0,40)||`剧情摘要 ${n}`;
-    $('#shiyi-content',wrap).value=candidate.content;
-    const choice=await modal('拾忆 · 待审核记忆',wrap,[{label:'拒绝',value:'reject'},{label:'稍后处理',value:'later'},{label:'确认注入',value:'confirm',kind:'primary'}]);
-    if(choice==='confirm'){
-      const title=$('#shiyi-title',wrap).value.trim()||`剧情摘要 ${n}`;
-      const content=$('#shiyi-content',wrap).value.trim();
-      if(!content){if(identity()===candidate.chat&&!state.disposed)state.deferred.set(candidate.id,candidate);notice('摘要为空，已保留待审核');return;}
-      try{await addMemory(candidate,title,content);}catch(e){error(e);if(!state.disposed&&identity()===candidate.chat&&!blocked(candidate.key)&&!records()[candidate.key])state.deferred.set(candidate.id,candidate);}
-    } else if(choice==='reject'){if(identity()===candidate.chat)markDeleted([candidate.key]);state.seen.add(candidate.key);notice('已拒绝，本次运行不再提示该摘要');}
-    else if(choice==='later'&&identity()===candidate.chat&&!state.disposed){state.deferred.set(candidate.id,candidate);state.seen.add(candidate.key);notice('已暂缓：本楼层不会自动重复弹窗，可点击「待审核」手动处理');}
+  function review(candidate){
+    const current=c=>!state.disposed&&identity()===c.chat;
+    const defer=c=>state.deferred.set(c.id,c);
+    return recoverReview(candidate,{current,defer,report:error,run:async candidate=>{
+      if(!current(candidate)||blocked(candidate.key)||records()[candidate.key])return;
+      if(shared.flags.memory===false){defer(candidate);return;}
+      currentSource(candidate.id,candidate.key);
+      const n=Object.values(records()).filter(r=>r.sourceMessage<candidate.id).length+1;
+      const wrap=hostDocument.createElement('div');
+      wrap.innerHTML=`<p class="shiyi-muted">来源：第 ${candidate.id} 楼 · 注入前请核对正史</p><label>记忆标题<input id="shiyi-title" maxlength="40" value="剧情摘要 ${n}"></label><label>记忆内容<textarea id="shiyi-content" rows="10"></textarea></label>`;
+      const titleInput=$('#shiyi-title',wrap),contentInput=$('#shiyi-content',wrap);
+      titleInput.value=candidate.draftTitle??(candidate.content.match(/^\s*标题[：:]\s*([^\n]+)/m)?.[1]?.trim().slice(0,40)||`剧情摘要 ${n}`);
+      contentInput.value=candidate.draftContent??candidate.content;
+      const choice=await modal('拾忆 · 待审核记忆',wrap,[{label:'拒绝',value:'reject'},{label:'稍后处理',value:'later'},{label:'确认注入',value:'confirm',kind:'primary'}]);
+      if(!current(candidate))return;
+      candidate.draftTitle=titleInput.value;
+      candidate.draftContent=contentInput.value;
+      if(shared.flags.memory===false){defer(candidate);return;}
+      if(choice==='confirm'){
+        const title=candidate.draftTitle.trim()||`剧情摘要 ${n}`;
+        const content=candidate.draftContent.trim();
+        if(!content){defer(candidate);notice('摘要为空，已保留待审核');return;}
+        await addMemory(candidate,title,content);
+      }else if(choice==='reject'){
+        await markDeleted(candidate.chat,[candidate.key]);
+        if(current(candidate)){state.seen.add(candidate.key);notice('已拒绝，本次运行不再提示该摘要');}
+      }else{
+        defer(candidate);state.seen.add(candidate.key);
+        notice('已暂缓：本楼层不会自动重复弹窗，可点击「待审核」手动处理');
+      }
+    }});
   }
   async function verifyGlobal(force=true){
     const id=identity();
@@ -1574,7 +1596,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.6</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.7</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1668,6 +1690,7 @@ export async function startMemory(shared) {
       '角色视角':prepared?.viewpoint?`${prepared.viewpoint} · ${prepared.viewpointCount} 条认知`:'公开认知',
       '检索':retrieval.info(),
       '宿主历史读取':`${messageCatalog.metrics().fullReads} 次全量 / ${messageCatalog.metrics().rangeReads} 次分段`,
+      '读取完整性':`${messageCatalog.metrics().rejectedReads} 次拒绝异常读取 / ${messageCatalog.metrics().unchangedReconciliations} 次无变化核对`,
       '表格来源读取':memoryData.tableMetrics()?.sourceReads??'—',
       '本地预热':warmStatus,
       '生成前检索耗时':state.recallTiming||'暂无',

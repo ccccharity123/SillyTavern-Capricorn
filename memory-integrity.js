@@ -27,7 +27,9 @@ export function auditMemory(data, sourceKeyAt) {
   const groups=new Map();
   for(const [key,row] of Object.entries(data.records||{})){
     if(data.deletedKeys?.[key]){result.deleted++;continue;}
-    if(!row||typeof row.content!=='string'||!Number.isSafeInteger(row.sourceMessage)){
+    const tagged=/^(\d+):(.+)$/.exec(key);
+    if(!row||typeof row.content!=='string'||!Number.isSafeInteger(row.sourceMessage)||row.sourceMessage<0||
+       tagged&&(Number(tagged[1])!==row.sourceMessage||row.sourceHash&&row.sourceHash!==tagged[2])){
       result.invalid++;continue;
     }
     if(sourceKeyAt(row.sourceMessage)!==key){result.inactive++;continue;}
@@ -62,4 +64,16 @@ export function planSummaryImport(data, selected, sourceKeyAt, dateFor, time = n
     restored.add(key);
   }
   return {records,deletedKeys,archiveUI:{...data.archiveUI,trash},restored,skipped};
+}
+
+// Preserve an in-session review on a failed dialog or write without mixing chats.
+// A later source check still decides whether the candidate is valid.
+export async function recoverReview(candidate, { run, current, defer, report }) {
+  try {
+    return await run(candidate);
+  } catch (error) {
+    if (current(candidate)) defer(candidate);
+    report(error);
+    return false;
+  }
 }
