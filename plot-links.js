@@ -15,7 +15,7 @@ export function openAgenda(rows,isActive=()=>true){
 const labels={
   前因事件:['前因','后续'],后续事件:['后续','前因'],关联事件:['关联','关联'],
 };
-const allowed=new Set(['事件','伏笔','成长']);
+const allowed=new Set(['事件','伏笔','成长','关系']);
 
 // No inference from free text. Links are usable only when both endpoints and
 // the exact source of the explicit relation are still active.
@@ -43,7 +43,7 @@ export function indexPlotLinks(rows,isActive=()=>true,sourceActive=()=>true) {
       if(!Array.isArray(values))continue;
       // Last current explicit assignment owns the link; an empty assignment
       // clears it. Flashbacks cannot change the present causal graph.
-      const history=row.stateTimeline||[];
+      const history=(row.kind==='关系'?row.relationshipTimeline:row.stateTimeline)||[];
       let evidence;
       for(let i=history.length-1;i>=0;i--){
         const item=history[i];
