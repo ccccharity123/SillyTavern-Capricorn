@@ -36,9 +36,13 @@ function character(){
     const group=c.groups?.find?.(row=>String(row.id)===String(groupId));
     return {id:'group:'+String(groupId),name:String(group?.name||c.group?.name||'群聊')};
   }
-  const id=c.characterId??c.character_id,name=c.name2||c.characters?.[id]?.name;
-  if(id==null||id===''||!name)return null;
-  return {id:'char:'+String(id),name:String(name)};
+  const id=c.characterId??c.character_id, card=c.characters?.[id], name=card?.name||c.name2;
+  if(!name)return null;
+  if(id!=null&&id!=='')return {id:'char:'+String(id),name:String(name)};
+  const matches=Object.entries(c.characters||{}).filter(([,row])=>row?.name===name);
+  if(matches.length===1)return {id:'char:'+matches[0][0],name:String(name)};
+  const owner=shared.chatIdentity?.()?.owner;
+  return owner?.startsWith('character:')?{id:'owner:'+owner,name:String(name)}:null;
 }
 function playlist(id,name,kind='character'){if(!db.playlists[id]){db.playlists[id]={id,name,kind,songs:[],created:Date.now()};save()}return db.playlists[id]}
 let trackPage=0,trackPageScope='',filterText='',current='',selected='',opened=false,playing=null,drag=false,disposed=false,scanBusy=false;
@@ -47,7 +51,7 @@ let previousTrackScrollReset = false;
 const playbackTasks = createLatestTask();
 const storyTasks = createLatestTask();
 let storyTask = storyTasks.start();
-function makeAudio(){const a=D.createElement('audio');a.preload='metadata';a.playsInline=true;a.setAttribute('playsinline','');a.setAttribute('aria-hidden','true');a.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10000px;top:0';D.body.append(a);return a}
+function makeAudio(){const a=D.createElement('audio');a.preload='auto';a.playsInline=true;a.setAttribute('playsinline','');a.setAttribute('webkit-playsinline','');a.setAttribute('aria-hidden','true');a.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10000px;top:0';D.body.append(a);return a}
 const mobileMedia=/Android|iPhone|iPad|iPod/i.test(W.navigator.userAgent)||(W.navigator.platform==='MacIntel'&&W.navigator.maxTouchPoints>1);
 const mediaSession=W.navigator?.mediaSession||window.navigator?.mediaSession||null;
 const mediaMetadataCtor=W.MediaMetadata||window.MediaMetadata;
@@ -61,7 +65,7 @@ const isAppleMobile=/iPhone|iPad|iPod/.test(W.navigator.userAgent)||(W.navigator
 // than a Web Audio graph, which the operating system may suspend when backgrounded.
 // Users can opt out when they prefer in-page Web Audio volume adjustment.
 // New preference key: old default-on setting must not silently disable volume.
-const backgroundPriority=()=>db.settings.audioBackgroundPreference===true;
+const backgroundPriority=()=>db.settings.audioBackgroundPreference!==false;
 // iOS WebKit may report a running graph while cross-origin media produces silence.
 // Prefer direct media playback on Apple mobile, even when software volume is unavailable.
 const preferNativeAudio=()=>isAppleMobile;
@@ -218,7 +222,7 @@ D.addEventListener('visibilitychange',onMediaVisibility);
 // pageshow/resume can run when the WebView is restored; no forced autoplay
 // because app termination and OS media interruptions are controlled by the host.
 const onMediaRestore=()=>{if(!disposed){mediaKey='';onMediaVisibility();}};
-const onMediaPageHide=()=>{if(!disposed)storePlayback()};
+const onMediaPageHide=()=>{if(!disposed){if(!audio.paused){requestPlaybackSession();applyGain(1);updateMedia()}storePlayback()}};
 W.addEventListener('pagehide',onMediaPageHide);
 W.addEventListener('pageshow',onMediaRestore);
 D.addEventListener('resume',onMediaRestore);
@@ -446,7 +450,7 @@ async function playQueued(index,resumeAt=0,preferOnline=false){
  }else if(!ok&&!manual)throw Error('请启用网易云并填写访问密钥');if(!alive())return;if(!ok)throw Error('未能加载完整音源，请查看播放诊断');resolving=false;rememberPlay(t);storePlayback();updateMedia();render();trace('播放成功：'+actualQuality+(volumeCapability()?'':' · 当前音源请使用系统音量键'));
  }catch(e){if(!alive())return;resolving=false;audioError=e.name==='NotAllowedError'?'系统要求再次点击播放':e.message;render();trace(audioError)}
 }
-function diagnostic(){return ['声屿 2.7.6','系统媒体会话：'+(mediaSession?'支持':'不支持'),'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'页面状态：'+D.visibilityState,'聊天：'+chatId(),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(isAppleMobile&&backgroundPriority()),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+mediaDiagnostic,'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog].join('\n')}
+function diagnostic(){return ['声屿 2.7.7','系统媒体会话：'+(mediaSession?'支持':'不支持'),'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'页面状态：'+D.visibilityState,'聊天：'+chatId(),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(isAppleMobile&&backgroundPriority()),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+mediaDiagnostic,'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog].join('\n')}
 function nextTrack(direction=1){if(!queue.length){let tracks=audioTracks();if(!tracks.length)return;queue=tracks.slice();queueRevision++;queueIndex=0;queuePlaylistName=db.playlists[selected]?.name||'声屿';return playQueued(0)}let i=queueIndex;if(playMode==='shuffle'&&queue.length>1){let n=Math.floor(Math.random()*(queue.length-1));i=n>=i?n+1:n}else i=(i+direction+queue.length)%queue.length;playQueued(i)}
 async function toggleAudio(){
   manualPause=resolving||!audio.paused;
@@ -491,7 +495,7 @@ audio.addEventListener('ended',()=>{
     audio.play().catch(()=>{});
   } else nextTrack(1);
 });
-audio.addEventListener('play',()=>{requestPlaybackSession();updateMedia();updateMini()});audio.addEventListener('playing',()=>{mediaKey='';updateMedia();});audio.addEventListener('pause',()=>{updateMedia();updateMini();storePlayback()});
+audio.addEventListener('play',()=>{requestPlaybackSession();updateMedia();updateMini()});audio.addEventListener('playing',()=>{requestPlaybackSession();mediaKey='';updateMedia();});audio.addEventListener('pause',()=>{updateMedia();updateMini();storePlayback()});
 audio.addEventListener('timeupdate',()=>{if(Date.now()-lastMemory>(D.hidden?30000:5000)){lastMemory=Date.now();storePlayback();updatePosition()}if(D.hidden)return;let seek=root.querySelector('#si-seek'),clock=root.querySelector('.si-clock');if(seek&&!seek.matches(':active')){seek.max=String(Number.isFinite(audio.duration)?audio.duration:0);seek.value=String(audio.currentTime||0)}if(clock){const text=durationText(audio.currentTime)+' / '+durationText(audio.duration);if(clock.textContent!==text)clock.textContent=text}});
 function updateMini(){
   root.dataset.audioPaused=String(audio.paused);
@@ -764,7 +768,7 @@ async function scan(force=false,task){
     }
   }finally{scanBusy=false;}
 }
-function sync(){const ch=character();if(!ch)return;if(current!==ch.id){current=ch.id;playlist(ch.id,ch.name+' · 故事原声');if(!selected||db.playlists[selected]?.kind==='character')selected=ch.id;render()}}
+function sync(){const ch=character();if(!ch)return;const missing=!db.playlists[ch.id];playlist(ch.id,ch.name+' · 故事原声');if(current!==ch.id||missing){current=ch.id;if(!selected||db.playlists[selected]?.kind==='character')selected=ch.id;render()}}
 let storyEventSource=null,storyEventName=null,scanEvents=[];
 function markScan(id){
   indexRevision++;
@@ -792,6 +796,8 @@ function onChatChanged(){
   confirmedStory=storyKey();
   markFull();
   checkStory();
+  W.setTimeout(()=>{if(!disposed)checkStory()},350);
+  W.setTimeout(()=>{if(!disposed)checkStory()},1200);
 }
 function bindStoryEvent(){
   const c=context(),source=c.eventSource,types=c.eventTypes||c.event_types||{};
