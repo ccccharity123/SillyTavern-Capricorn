@@ -43,12 +43,14 @@ const narrativeGuidance = {
   summary: '出现明确的倒叙、回忆、未来或假设时，在摘要中标注其时间范围。',
   table: '明示倒叙、回忆、未来或假设时，在档案对象填写“叙事时态”。分段不同可在对应行单独填写，时间保留剧情原文。',
 };
+const plotGuidance='未完成约定、阶段目标、待办或悬念统一写入“伏笔”，使用稳定“名称”及“类型”（约定、阶段目标、未完成事项、伏笔），明确“状态”，可选“阶段”“目标”“期限”。只记录实际已成立的事项，不预设结局或虚构期限。明确的事件因果可在事件、成长、伏笔中填写“前因事件”“后续事件”字符串数组，引用已发生事件的准确名称；仅相关而无因果用“关联事件”。不确定则省略，空数组清除该关系。';
 const originalTiers=entries.map(entry=>[entry.content,...variants[entry.tag]]);
 const withKnowledge=(original,tag)=>knowledgeGuidance[tag]?`${original}\n\n${knowledgeGuidance[tag]}`:original;
 export const tiers=entries.map((entry,index)=>originalTiers[index].map((original,level)=>{
   const guidance=narrativeGuidance[entry.tag];
   const baseline=withKnowledge(original,entry.tag);
-  const content=guidance?baseline+guidance:baseline;
+  const previous=guidance?baseline+guidance:baseline;
+  const content=entry.tag==='table'?previous+'\n'+plotGuidance:previous;
   const tokens=Math.ceil([...content].reduce((total,char)=>total+(/[\u3400-\u9fff]/u.test(char)?1:0.35),0));
   return {...entry,content,level,tokens};
 }));
@@ -62,7 +64,7 @@ const isPreviousTable=(original,content)=>{
 const isBuiltInContent=(entry,content)=>{
   const index=entries.findIndex(candidate=>candidate.identifier===entry.identifier);
   return index>=0&&(originalTiers[index].some(original=>original===content||withKnowledge(original,entry.tag)===content||entry.tag==='table'&&isPreviousTable(original,content))||
-    tiers[index].some(tier=>tier.content===content));
+    tiers[index].some(tier=>tier.content===content||entry.tag==='table'&&tier.content===content+'\n'+plotGuidance));
 };
 // Preserve unknown fields and support both grouped and flat native order lists.
 export function presetShape(p){
