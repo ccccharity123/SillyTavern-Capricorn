@@ -1,5 +1,5 @@
 import { lastItem } from './compat.js';
-import { tokenize } from './hybrid.js';
+import { tokenize } from './hybrid.js?v=4.7.0-rc.5';
 
 const keywords = terms => [...new Set(terms)]
   .filter(word => /\p{Script=Han}/u.test(word) ? word.length >= 2 : word.length >= 3);
@@ -42,7 +42,7 @@ async function rankScene(scene, rank) {
   const directHistory = supported.find(history);
   // A bare name is identity evidence, not event evidence.
   const directConfidence = directHistory && !scene.nameOnly ? 'strong' : supported.length ? 'limited' : 'weak';
-  if ((supported.length && (!scene.short || (directHistory && !scene.nameOnly))) || !expanded || expanded === primary) {
+  if ((directHistory && !scene.nameOnly) || !expanded || expanded === primary) {
     return {
       stage: supported.length ? 'direct' : 'weak',
       anchor: scene.nameOnly ? undefined : directHistory?.id,
