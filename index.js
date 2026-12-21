@@ -17,7 +17,7 @@ import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
 import { detachDisabledMemory, startMemory } from './memory.js';
-import { startMusic } from './music.js';
+import { startMusic } from './music.js?v=2.7.10';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
 import { mountSelects, nativeSelectsEnabled, refreshSelect, setNativeSelects } from './ui-select.js';
