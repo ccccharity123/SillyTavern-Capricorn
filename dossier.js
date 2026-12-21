@@ -1,6 +1,7 @@
 import {indexDossierLinks} from './dossier-links.js?v=4.8.0-rc.2';
 import { hasOwn } from './compat.js';
 import {fuzzy} from './traces.js';
+import {plotTypes,plotType,openAgenda,indexPlotLinks} from './plot-links.js';
 import {threadStatus,threadStatusOptions} from './thread-status.js';
 import { appendMemoryProvenance } from './memory-provenance.js';
 import { icon } from './icons.js';
@@ -15,10 +16,13 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
   check(id);const box=el('div');box.className='shiyi-editor';
   const field=(label,tag,value,options)=>{const l=el('label',box,label),n=el(tag,l);if(options)for(const v of options){const o=el('option',n,v);o.value=v;}n.value=value||'';return n;};
   const kind=field('档案类型','select',old.kind||'人物',kinds),title=field('名称 / 事件标题','input',old.title),people=field('涉及人物（可填写多人）','input',old.people),status=field('伏笔状态','select',old.status||statuses[0],[...new Set([...statuses,...(old.status?[old.status]:[])])]),body=field('身份、别名、关系变化或事件详情','textarea',old.body||seed);body.rows=9;
+  const type=field('事项类型','select',plotType(old)||'伏笔',plotTypes);
+  const showType=()=>{type.closest('label').hidden=kind.value!=='伏笔';};
+  kind.addEventListener('change',showType);showType();
   const sources=el('details',box);el('summary',sources,'关联正史记忆（可多选）');const selected=new Set(old.sources||[]);const valid=live();for(const [k,r] of valid){const l=el('label',sources);l.className='shiyi-history-head';const c=el('input',l);c.type='checkbox';c.checked=selected.has(k);c.onchange=()=>c.checked?selected.add(k):selected.delete(k);el('span',l,`${r.sourceMessage}楼 · ${r.title}`);}
   const result=await modal('留痕 · 编辑档案',box,[{label:'取消',value:'cancel'},{label:'保存',value:'save',kind:'primary'}]);if(result!=='save')return;
   if(!title.value.trim()){notice('档案名称不能为空');return;}
-  await serial(async()=>{check(id);const current=manual();const row={id:old.id||globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,kind:kind.value,title:title.value.trim(),people:people.value.trim(),status:status.value,body:body.value.trim(),sources:[...selected],updatedAt:new Date().toISOString()};archivePatch({dossier:[...current.filter(r=>r.id!==row.id),row]});});
+  await serial(async()=>{check(id);const current=manual();const row={id:old.id||globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,kind:kind.value,title:title.value.trim(),people:people.value.trim(),status:status.value,...(kind.value==='伏笔'?{plotType:type.value}:{}),body:body.value.trim(),sources:[...selected],updatedAt:new Date().toISOString()};archivePatch({dossier:[...current.filter(r=>r.id!==row.id),row]});});
  }
  async function open(present = modal, options = {}) {
   const {bindSearch, setCount, filters, active = () => true} = options;
@@ -33,7 +37,8 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
    search.setAttribute('aria-label', search.placeholder);
    const filter = el('select', toolbar);
    filter.setAttribute('aria-label', '档案筛选');
-   for (const kind of ['全部', ...kinds, '待兑现伏笔', '暂停伏笔', '已结伏笔', '状态待核对', '来源失效']) el('option', filter, kind).value = kind;
+   for (const kind of ['全部', ...kinds, '待兑现伏笔', '未完成事项总览', '阶段目标', '未兑现约定', '暂停伏笔', '已结伏笔', '状态待核对', '来源失效']) el('option', filter, kind).value = kind;
+   const agendaStats=el('p',box);agendaStats.className='shiyi-muted';
    const list = el('div', box);
    list.className = 'shiyi-dossier-rows';
    let action = null, finishView;
@@ -48,7 +53,12 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
    const rows = [...manualRows, ...ledger.entities.filter(row => !manualIds.has(row.id))];
 
    const isActive = row => (row.sources || []).length > 0 && (row.sources || []).every(key => hasOwn(ledger.rows, key) || hasOwn(summaries, key));
-   const links = indexDossierLinks(ledger.entities.filter(row => !manualIds.has(row.id)), isActive,{reciprocal:true});
+   const derived=ledger.entities.filter(row=>!manualIds.has(row.id));
+   const links = indexDossierLinks(derived, isActive,{reciprocal:true});
+   const plotLinks=indexPlotLinks(derived,isActive,key=>hasOwn(ledger.rows,key));
+   const agenda=openAgenda(rows,row=>!(row.sources||[]).some(key=>!hasOwn(ledger.rows,key)&&!hasOwn(summaries,key)));
+   const pendingIds=new Set(agenda.map(row=>row.id));
+   agendaStats.textContent='未完成 '+agenda.length+' 项 · 阶段目标 '+agenda.filter(row=>plotType(row)==='阶段目标').length+' · 约定 '+agenda.filter(row=>plotType(row)==='约定').length;
    let limit = 40;
    function render(reset = true) {
     if (reset) limit = 40;
@@ -62,7 +72,8 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
      const stale = (row.sources || []).some(key => !hasOwn(ledger.rows, key) && !hasOwn(summaries, key));
      const stage=threadStatus(row.status);
      const matchesStage=row.kind==='伏笔'&&({'待兑现伏笔':stage==='active','暂停伏笔':stage==='paused','已结伏笔':['resolved','closed'].includes(stage),'状态待核对':stage==='unknown'})[filter.value];
-     if (filter.value !== '全部' && filter.value !== row.kind && !(filter.value === '来源失效' && stale) && !matchesStage) continue;
+     const matchesAgenda=pendingIds.has(row.id)&&({'未完成事项总览':true,'阶段目标':plotType(row)==='阶段目标','未兑现约定':plotType(row)==='约定'})[filter.value];
+     if (filter.value !== '全部' && filter.value !== row.kind && !(filter.value === '来源失效' && stale) && !matchesStage && !matchesAgenda) continue;
      matched++;
      if (matched > limit) continue;
      const pinned = pins.includes(row.id);
@@ -79,6 +90,7 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
       const autoTag = el('span', meta, '随层提取');
       autoTag.className = 'cap-dossier-tag';
      }
+     if(plotType(row)&&plotType(row)!=='伏笔'){const typeTag=el('span',meta,plotType(row));typeTag.className='cap-dossier-tag';}
      if (row.kind === '伏笔' && row.status) {
       const statusTag = el('span', meta, row.status);
       statusTag.className = 'cap-dossier-status';
@@ -190,6 +202,33 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
        }
        more.onclick = appendPage;
        appendPage();
+      });
+     }
+     const causal=!stale&&plotLinks.get(row.id);
+     if(causal?.length){
+      const details=el('details',card);details.className='cap-dossier-subbox cap-linked-box';
+      el('summary',details,'剧情因果与事件关联 · '+causal.length+' 项');
+      details.addEventListener('toggle',()=>{
+       if(!details.open||details.dataset.loaded||identity()!==id||!active())return;
+       details.dataset.loaded='true';
+       const items=el('div',details);items.className='cap-linked-list';
+       const more=el('button',details,'加载更多关联');more.type='button';
+       let offset=0;
+       function page(){
+        if(identity()!==id||!active())return;
+        const live=read(), projection=live.ledger();
+        const current=indexPlotLinks(projection.entities.filter(r=>!manualIds.has(r.id)),
+          r=>(r.sources||[]).length>0&&r.sources.every(k=>hasOwn(projection.rows,k)),k=>hasOwn(projection.rows,k)).get(row.id)||[];
+        for(const edge of causal.slice(offset,offset+20)){
+         if(!current.some(e=>e.row.id===edge.row.id&&e.label===edge.label&&e.ownerId===edge.ownerId&&e.source===edge.source))continue;
+         const item=el('div',items);item.className='cap-linked-card';
+         el('strong',item,edge.label+'｜'+edge.row.title);
+         appendMemoryProvenance(D,item,()=>identity()===id&&active()&&read().provenance(
+           edge.ownerKind==='伏笔'?'foreshadow':'dossier',edge.ownerId,{origin:'derived',sourceKey:edge.source}),jumpSource,'关联来源');
+        }
+        offset+=20;more.hidden=offset>=causal.length;
+       }
+       more.onclick=page;page();
       });
      }
      const actions = el('div', card);
