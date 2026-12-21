@@ -1,7 +1,8 @@
+import {castSelection,castDirect} from './cast-network.js?v=4.8.0-rc.9';
 import {summaryImportance,priorityEnabled} from './memory-priority.js?v=4.8.0-rc.8';
 import { hasOwn } from './compat.js';
 import {chapterSize,chapterGroups,chapterDocument} from './layers.js?v=4.8.0-rc.5';
-import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.8';
+import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.9';
 
 const candidateChars = 512 * 1024;
 const candidateCount = 512;
@@ -86,10 +87,18 @@ export function createDocumentCorpus(rows, entities, options = {}) {
       if (chosen.size>=96||used>=reserved)break;
       if(entityRows.has(id))add(entity(entityRows.get(id)),reserved);
     }
+    const cast=options.castNetwork?castSelection(options.castNetwork,scene.castQuery||scene.primary||scene.query,options.categories):null;
+    if(cast){
+      const relevant=[...cast.ids,...cast.edges.map(edge=>edge.id)];
+      for(const id of relevant){
+        if(chosen.size>=128||used>=reserved)break;
+        if(entityRows.has(id))add(entity(entityRows.get(id)),reserved);
+      }
+    }
     const mentioned = scene.query.normalize('NFKC').toLowerCase();
     for (const row of entityRows.values()) {
       if (chosen.size >= 128 || used >= reserved) break;
-      if (entityScene(row).names.some(name => mentioned.includes(name))) add(entity(row),reserved);
+      if(cast?castDirect({key:row.id,...entityScene(row)},options.castNetwork,cast.focus,scene.query):entityScene(row).names.some(name=>mentioned.includes(name)))add(entity(row),reserved);
     }
     // Leave space for current thread states before adding ordinary rank hits.
     const threadLimit=candidateChars*.65;
