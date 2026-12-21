@@ -3,7 +3,7 @@ import { variants } from './tiers.js';
 import { uiConfirm } from './ui-dialog.js';
 export const entries=[
  {identifier:'cap-output-summary-v1',name:'剧情摘要',tag:'summary',content:'每轮正文结束后输出一组 <summary> 与 </summary> 标签。内部以“时间：”及“地点：”记录已知剧情时间与地点，另起一行简洁记录本轮发生的关键事实、行动、关系变化及未完成事项。未知时间或地点可省略；保留世界观原有纪年，不虚构事实。只总结本轮，不复述全部历史。'},
- {identifier:'cap-output-table-v1',name:'随层档案',tag:'table',content:'在摘要之后输出 <table> 与 </table>，内部仅为合法 JSON 对象。只填本轮明确发生的增量事实，无变化字段省略，完全无变化输出 {}。人物使用稳定姓名；别名及关系人物使用字符串数组；别名数组累计；其他数组一旦填写即表示该字段完整当前值，空数组表示明确清空，未知或无变化则省略。关系、事件、物品、伏笔、成长、地点使用稳定名称。伏笔状态为未解决、发展中、已回收、已废弃之一。示例仅供格式参考：<table>{"时间":"十月二十六日上午","人物":[{"姓名":"甲","别名":["阿甲"],"状态":"受伤"}],"关系":[{"名称":"甲与乙","人物":["甲","乙"],"类型":"朋友","变化":"和解"}],"事件":[{"名称":"和解","内容":"解除误会"}],"物品":[{"名称":"怀表","持有者":"乙","变化":"甲赠予乙"}],"伏笔":[{"名称":"信件","状态":"未解决"}]}</table>。禁止 Markdown 围栏、注释及虚构示例事实。'},
+ {identifier:'cap-output-table-v1',name:'随层档案',tag:'table',content:'在摘要之后输出 <table> 与 </table>，内部仅为合法 JSON 对象。只填本轮明确发生的增量事实，无变化字段省略，完全无变化输出 {}。人物使用稳定姓名；别名及关系人物使用字符串数组；别名数组累计；其他数组一旦填写即表示该字段完整当前值，空数组表示明确清空，未知或无变化则省略。关系、事件、物品、伏笔、成长、地点使用稳定名称。伏笔状态可用未解决、发展中、待兑现、暂停、已回收、已兑现、已错过、已失效、已废弃。示例仅供格式参考：<table>{"时间":"十月二十六日上午","人物":[{"姓名":"甲","别名":["阿甲"],"状态":"受伤"}],"关系":[{"名称":"甲与乙","人物":["甲","乙"],"类型":"朋友","变化":"和解"}],"事件":[{"名称":"和解","内容":"解除误会"}],"物品":[{"名称":"怀表","持有者":"乙","变化":"甲赠予乙"}],"伏笔":[{"名称":"信件","状态":"未解决"}]}</table>。禁止 Markdown 围栏、注释及虚构示例事实。'},
  {identifier:'cap-output-bgm-v1',name:'剧情音乐',tag:'bgm',content:'在本轮正文及其他记录之后，按照本轮实际剧情的情绪、人物关系、时代氛围与叙事节奏，从真实已发行、可准确检索的高质量音乐中精选一首。选曲以音乐本身的旋律、编曲、演唱或演奏表现、制作完成度及剧情契合度为先，拒绝敷衍的万能BGM、纯靠歌名联想及为了热门而热门。严格核对当前楼之前最近50个助手剧情楼层中所有已输出的<bgm>：这些楼层使用过的歌曲本轮一律禁止再选；相同作品的译名、大小写、标点差异、现场版、翻唱、混音、重制等不得用于规避去重；即使场景连续、角色主题曲重现，也不例外。若可见历史不足50楼，就检查所有可见历史，不声称已检查不可见内容；不确定是否重复时换一首。只输出真实存在且歌名、歌手/演奏者准确的作品，无法确定则另选。最终严格使用<bgm>歌曲名称 - 歌手名称</bgm>，英文连字符两侧各一空格，不附解释、歌词或链接；无合适且不重复的作品就省略。'}
 ];
 
@@ -37,7 +37,7 @@ export function createPresetGate() {
 }
 const knowledgeGuidance = {
   summary: '未公开的客观事实及角色的私密看法仅写入随层档案的“认知”，摘要只记录可公开的行动和结果。',
-  table: '认知有变化时填“认知”数组。每项用稳定“名称”，区分“客观事实”与“人物认知”（每项包含“人物”“看法”和可选、该人物已知的“主题”）。“公开”用布尔值，只有已明确向相关人物公开才填 true。“知情者”列出明确知道该事实的稳定姓名。知情者和人物认知数组填写当前完整值，空数组清空，未知省略。私密内容只写入“认知”。',
+  table: '认知有变化时填“认知”数组。每项用稳定“名称”，区分“客观事实”与“人物认知”（每项包含“人物”“看法”和可选、该人物已知的“主题”）。“公开”用布尔值，只有事实已经公开、可以作为公共认知时才填 true；仅告诉个别人不得标记公开。“知情者”列出明确知道该事实的稳定姓名。知情者和人物认知数组填写当前完整值，空数组清空，未知省略。只改变个别人时用“新增知情者”“移除知情者”姓名数组，或“认知变更”数组（沿用人物、看法、可选主题；空看法仅清除该人的主观认知）。不要同时写完整数组和增量字段。私密内容只写入“认知”。',
 };
 const narrativeGuidance = {
   summary: '出现明确的倒叙、回忆、未来或假设时，在摘要中标注其时间范围。',
@@ -52,9 +52,16 @@ export const tiers=entries.map((entry,index)=>originalTiers[index].map((original
   const tokens=Math.ceil([...content].reduce((total,char)=>total+(/[\u3400-\u9fff]/u.test(char)?1:0.35),0));
   return {...entry,content,level,tokens};
 }));
+// Recognize previous shipped prompts as built-ins while still protecting custom edits.
+const oldKnowledgeTable='认知有变化时填“认知”数组。每项用稳定“名称”，区分“客观事实”与“人物认知”（每项包含“人物”“看法”和可选、该人物已知的“主题”）。“公开”用布尔值，只有已明确向相关人物公开才填 true。“知情者”列出明确知道该事实的稳定姓名。知情者和人物认知数组填写当前完整值，空数组清空，未知省略。私密内容只写入“认知”。';
+const isPreviousTable=(original,content)=>{
+  const old=original.replace('伏笔状态可用未解决、发展中、待兑现、暂停、已回收、已兑现、已错过、已失效、已废弃。','伏笔状态为未解决、发展中、已回收、已废弃之一。');
+  const baseline=old+'\n\n'+oldKnowledgeTable;
+  return [old,baseline,baseline+narrativeGuidance.table].includes(content);
+};
 const isBuiltInContent=(entry,content)=>{
   const index=entries.findIndex(candidate=>candidate.identifier===entry.identifier);
-  return index>=0&&(originalTiers[index].some(original=>original===content||withKnowledge(original,entry.tag)===content)||
+  return index>=0&&(originalTiers[index].some(original=>original===content||withKnowledge(original,entry.tag)===content||entry.tag==='table'&&isPreviousTable(original,content))||
     tiers[index].some(tier=>tier.content===content));
 };
 // Preserve unknown fields and support both grouped and flat native order lists.
