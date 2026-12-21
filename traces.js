@@ -69,11 +69,11 @@ function applyTrace(state, contribution) {
     if (Object.keys(changes).length) state.relationshipTimeline.push({floor, source:key, frame, current, when, changes});
   }
   if (kind === '伏笔' || kind === '成长' || kind === '事件') {
-    const relevant=kind==='伏笔'?['状态','变化','原因','结果','后果','约定','期限','触发条件','关联事件']:
-      kind==='成长'?['状态','变化','原因','结果','后果','阶段','目标','能力','动机','领悟']:
-      ['状态','变化','原因','结果','后果','触发条件','关联事件'];
+    const relevant=kind==='伏笔'?['状态','变化','原因','结果','后果','约定','期限','触发条件','关联事件','前因事件','后续事件','类型','阶段','目标']:
+      kind==='成长'?['状态','变化','原因','结果','后果','阶段','目标','能力','动机','领悟','关联事件','前因事件','后续事件']:
+      ['状态','变化','原因','结果','后果','触发条件','关联事件','前因事件','后续事件'];
     const changes=Object.fromEntries(fields.filter(([name,value])=>relevant.includes(name)&&
-      (typeof value==='string'&&value.trim()||Array.isArray(value)&&value.length&&value.every(v=>typeof v==='string'))));
+      (typeof value==='string'&&value.trim()||Array.isArray(value)&&value.every(v=>typeof v==='string'))));
     if(Object.keys(changes).length)state.stateTimeline.push({floor,source:key,frame,current,when,changes});
   }
   if (!current) return;
