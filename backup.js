@@ -78,7 +78,7 @@ function archiveData(input = {}) {
     }, '摘要删除批次').slice(0,10),
     dossier: list(input.dossier, row => {
       requireValue(record(row) && nonemptyText(row.id) && !forbidden.has(row.id) && text(row.title), '手动档案格式无效');
-      return fields(row, { id: text, kind: text, title: text, people: text, status: text, body: text, sources: strings, updatedAt: text }, '手动档案');
+      return fields(row, { id: text, kind: text, title: text, people: text, status: text, plotType: text, body: text, sources: strings, updatedAt: text }, '手动档案');
     }, '手动档案'),
     traceHidden: dictionary(input.traceHidden, marked => {
       requireValue(boolean(marked), '档案隐藏标记无效');
