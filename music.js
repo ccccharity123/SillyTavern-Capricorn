@@ -56,8 +56,9 @@ const mobileMedia=/Android|iPhone|iPad|iPod/i.test(W.navigator.userAgent)||(W.na
 const mediaSession=W.navigator?.mediaSession||window.navigator?.mediaSession||null;
 const mediaMetadataCtor=W.MediaMetadata||window.MediaMetadata;
 const systemAudioSession=W.navigator?.audioSession||window.navigator?.audioSession;
-let previousSessionType=null;
-function requestPlaybackSession(){try{if(systemAudioSession){if(previousSessionType===null)previousSessionType=systemAudioSession.type;systemAudioSession.type='playback'}}catch{}}
+let previousSessionType=null, sessionError='', lifecycleLog=[];
+function logLifecycle(event){lifecycleLog.push(new Date().toISOString().slice(11,23)+' '+event+' | '+D.visibilityState+' | paused='+activeAudio.paused+' | t='+activeAudio.currentTime.toFixed(1)+' | session='+(systemAudioSession?.type||'unsupported'));if(lifecycleLog.length>24)lifecycleLog.shift()}
+function requestPlaybackSession(){try{if(systemAudioSession){if(previousSessionType===null)previousSessionType=systemAudioSession.type;systemAudioSession.type='playback';sessionError=systemAudioSession.type==='playback'?'':'宿主未接受 playback 类型'}}catch(e){sessionError=String(e?.message||e)}}
 function releasePlaybackSession(){try{if(systemAudioSession&&previousSessionType!==null&&systemAudioSession.type==='playback')systemAudioSession.type=previousSessionType}catch{}previousSessionType=null}
 const fallbackArtwork=new URL('./sound-isle-cover.png',import.meta.url).href;
 const isAppleMobile=/iPhone|iPad|iPod/.test(W.navigator.userAgent)||(W.navigator.platform==='MacIntel'&&W.navigator.maxTouchPoints>1);
@@ -217,12 +218,12 @@ function updateMedia(){
  try{mediaSession.playbackState=audio.paused?'paused':'playing'}catch{}
  updatePosition();
 }
-function onMediaVisibility(){if(disposed)return;if(!audio.paused&&!resolving){requestPlaybackSession();if(D.hidden)applyGain(1);else if(activeAudio===graphAudio)void unlockAudio();}updateMedia();storePlayback();if(!D.hidden)updateMini()}
+function onMediaVisibility(){if(disposed)return;logLifecycle('visibilitychange');if(!audio.paused&&!resolving){requestPlaybackSession();if(D.hidden)applyGain(1);else if(activeAudio===graphAudio)void unlockAudio();}updateMedia();storePlayback();if(!D.hidden)updateMini()}
 D.addEventListener('visibilitychange',onMediaVisibility);
 // pageshow/resume can run when the WebView is restored; no forced autoplay
 // because app termination and OS media interruptions are controlled by the host.
-const onMediaRestore=()=>{if(!disposed){mediaKey='';onMediaVisibility();}};
-const onMediaPageHide=()=>{if(!disposed){if(!audio.paused){requestPlaybackSession();applyGain(1);updateMedia()}storePlayback()}};
+const onMediaRestore=()=>{if(!disposed){logLifecycle('restore');mediaKey='';onMediaVisibility();}};
+const onMediaPageHide=()=>{if(!disposed){logLifecycle('pagehide');if(!audio.paused){requestPlaybackSession();applyGain(1);updateMedia()}storePlayback()}};
 W.addEventListener('pagehide',onMediaPageHide);
 W.addEventListener('pageshow',onMediaRestore);
 D.addEventListener('resume',onMediaRestore);
@@ -450,7 +451,7 @@ async function playQueued(index,resumeAt=0,preferOnline=false){
  }else if(!ok&&!manual)throw Error('请启用网易云并填写访问密钥');if(!alive())return;if(!ok)throw Error('未能加载完整音源，请查看播放诊断');resolving=false;rememberPlay(t);storePlayback();updateMedia();render();trace('播放成功：'+actualQuality+(volumeCapability()?'':' · 当前音源请使用系统音量键'));
  }catch(e){if(!alive())return;resolving=false;audioError=e.name==='NotAllowedError'?'系统要求再次点击播放':e.message;render();trace(audioError)}
 }
-function diagnostic(){return ['声屿 2.7.7','系统媒体会话：'+(mediaSession?'支持':'不支持'),'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'页面状态：'+D.visibilityState,'聊天：'+chatId(),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(isAppleMobile&&backgroundPriority()),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+mediaDiagnostic,'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog].join('\n')}
+function diagnostic(){return ['声屿 2.7.8','系统媒体会话：'+(mediaSession?'支持':'不支持'),'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'音频会话错误：'+(sessionError||'无'),'宿主：'+W.navigator.userAgent,'页面状态：'+D.visibilityState,'聊天：'+chatId(),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(isAppleMobile&&backgroundPriority()),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+mediaDiagnostic,'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog,'前后台事件：',...lifecycleLog].join('\n')}
 function nextTrack(direction=1){if(!queue.length){let tracks=audioTracks();if(!tracks.length)return;queue=tracks.slice();queueRevision++;queueIndex=0;queuePlaylistName=db.playlists[selected]?.name||'声屿';return playQueued(0)}let i=queueIndex;if(playMode==='shuffle'&&queue.length>1){let n=Math.floor(Math.random()*(queue.length-1));i=n>=i?n+1:n}else i=(i+direction+queue.length)%queue.length;playQueued(i)}
 async function toggleAudio(){
   manualPause=resolving||!audio.paused;
@@ -495,7 +496,7 @@ audio.addEventListener('ended',()=>{
     audio.play().catch(()=>{});
   } else nextTrack(1);
 });
-audio.addEventListener('play',()=>{requestPlaybackSession();updateMedia();updateMini()});audio.addEventListener('playing',()=>{requestPlaybackSession();mediaKey='';updateMedia();});audio.addEventListener('pause',()=>{updateMedia();updateMini();storePlayback()});
+audio.addEventListener('play',()=>{requestPlaybackSession();updateMedia();updateMini()});audio.addEventListener('playing',()=>{requestPlaybackSession();mediaKey='';updateMedia();});audio.addEventListener('pause',()=>{logLifecycle('pause');updateMedia();updateMini();storePlayback()});
 audio.addEventListener('timeupdate',()=>{if(Date.now()-lastMemory>(D.hidden?30000:5000)){lastMemory=Date.now();storePlayback();updatePosition()}if(D.hidden)return;let seek=root.querySelector('#si-seek'),clock=root.querySelector('.si-clock');if(seek&&!seek.matches(':active')){seek.max=String(Number.isFinite(audio.duration)?audio.duration:0);seek.value=String(audio.currentTime||0)}if(clock){const text=durationText(audio.currentTime)+' / '+durationText(audio.duration);if(clock.textContent!==text)clock.textContent=text}});
 function updateMini(){
   root.dataset.audioPaused=String(audio.paused);
