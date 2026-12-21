@@ -68,7 +68,7 @@ function keyedSource(value, key) {
 function archiveData(input = {}) {
   requireValue(record(input), '剧情档案格式无效');
   return {
-    meta: dictionary(input.meta, row => fields(row, { star: boolean, chapter: text }, '剧情便签'), '剧情便签'),
+    meta: dictionary(input.meta, row => fields(row, { star: boolean, chapter: text, priority: value => ['auto','high','normal','low'].includes(value) }, '剧情便签'), '剧情便签'),
     history: dictionary(input.history, (rows, key) => list(rows, row => keyedSource(row, key), '摘要历史'), '摘要历史'),
     trash: dictionary(input.trash, keyedSource, '摘要回收站'),
     batches: list(input.batches, row => {
