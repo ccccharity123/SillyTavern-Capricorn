@@ -1,5 +1,5 @@
 import { hasOwn } from './compat.js';
-import {buildKnowledge,buildTraces,createKnowledgeAccumulator,createTraceAccumulator,normalize,table} from './traces.js?v=4.8.0-rc.6';
+import {buildKnowledge,buildTraces,createKnowledgeAccumulator,createTraceAccumulator,normalize,table} from './traces.js?v=4.8.0-rc.9';
 export const kinds=['人物','关系','事件','物品','伏笔','成长','地点'];
 
 export function createLedgerProjection() {
