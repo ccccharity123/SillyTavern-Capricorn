@@ -1,3 +1,33 @@
-import { lastItem } from './compat.js';
-// Derived, reversible chapter index; source summaries remain authoritative.
-export function chapters(rows,meta={},keep=12){const ordered=Object.entries(rows).sort((a,b)=>a[1].sourceMessage-b[1].sourceMessage);const old=ordered.slice(0,Math.max(0,ordered.length-keep));const groups=[];for(const [key,r] of old){const name=meta[key]?.chapter||'';let g=lastItem(groups);if(!g||g.name!==name||(!name&&g.items.length>=12)){g={name,items:[]};groups.push(g);}g.items.push([key,r]);}return groups.filter(g=>g.items.length>=2).map(g=>{const first=g.items[0][1],last=lastItem(g.items)[1];const title=g.name||`阶段 ${first.sourceMessage}–${last.sourceMessage}`;return {id:'c:'+g.items.map(x=>x[0]).join('|'),key:g.items.map(x=>x[0]).join('|'),kind:'chapter',search:g.items.map(([,r])=>r.title+' '+r.content).join('\n'),line:`章节｜${title}：${g.items.map(([,r])=>`${r.title}：${[...String(r.content||'')].slice(0,100).join('')}`).join('；')}`,sources:g.items.map(x=>x[0])};});}
+// A single bounded chapter grouping rule for normal and sharded retrieval.
+// Authoritative summaries are never modified or removed by aggregation.
+export const chapterSize=12;
+export function chapterGroups(rows,meta={},keep=12,orderedKeys){
+  const keys=orderedKeys||Object.keys(rows).sort((a,b)=>rows[a].sourceMessage-rows[b].sourceMessage);
+  const end=Math.max(0,keys.length-Math.max(0,keep));
+  const groups=[];
+  let current;
+  for(let i=0;i<end;i++){
+    const key=keys[i],name=String(meta[key]?.chapter||'');
+    if(!current||current.name!==name||current.keys.length>=chapterSize){
+      current={name,keys:[]};groups.push(current);
+    }
+    current.keys.push(key);
+  }
+  return groups.map(({name,keys})=>{
+    const first=rows[keys[0]].sourceMessage,last=rows[keys[keys.length-1]].sourceMessage;
+    return {name,keys,title:name||'阶段 '+first+'–'+last,first,last};
+  });
+}
+export function chapterDocument(group,rows){
+  const {keys,title,first,last}=group;
+  const items=keys.map(key=>rows[key]);
+  const key=JSON.stringify(keys);
+  return {
+    id:'c:'+key,key,kind:'chapter',sources:keys,chapterTitle:title,first,last,
+    search:[title,...items.map(row=>row.title+' '+row.content)].join('\n'),
+    line:'章节｜'+title+'（'+first+'–'+last+'楼）：'+items.map(row=>'楼层 '+row.sourceMessage+'｜'+row.title+'：'+Array.from(String(row.content||'').slice(0,200)).slice(0,100).join('')).join('；'),
+  };
+}
+export function chapters(rows,meta={},keep=12){
+  return chapterGroups(rows,meta,keep).filter(group=>group.keys.length>1).map(group=>chapterDocument(group,rows));
+}
