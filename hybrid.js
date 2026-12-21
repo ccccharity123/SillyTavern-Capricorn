@@ -1,3 +1,4 @@
+import {planCausalRecall} from './causal-recall.js?v=4.8.0-rc.6';
 import { hasOwn, lastItem } from './compat.js';
 import {chapters} from './layers.js?v=4.8.0-rc.5';
 import {selectForeshadow} from './foreshadow.js?v=4.8.0-rc.1';
@@ -285,7 +286,11 @@ export function hybrid(rows, entities, query, opt = {}) {
   // Only sources actually represented by an excerpt count as covered.
   const chapterCandidates=candidates.filter(d=>d.kind==='chapter');
   const maxChapterBudget=chapterCandidates.length?Math.floor(space*.18):0;
-  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-maxChapterBudget/Math.max(1,space))));
+  const causal=opt.mode==='smart'||opt.mode==='deep'
+    ?planCausalRecall(opt.causalEntities||[],opt.causalRows,opt.categories,query):[];
+  const causalEvidence=[];
+  const maxCausalBudget=causal.length?Math.floor(space*.18):0;
+  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+maxCausalBudget)/Math.max(1,space))));
   let chapterSpent=0;
   const queryTerms=[...new Set(tokenize(query))];
   function chapterTake(d,cap){
@@ -328,6 +333,19 @@ export function hybrid(rows, entities, query, opt = {}) {
     if(chapterSpent>=maxChapterBudget)break;
     chapterTake(d,maxChapterBudget-chapterSpent);
   }
+  // Keep explicit graph evidence atomic; never truncate an arrow or its source.
+  const causalLabel='剧情因果证据（随层档案显式记录；不推断新的因果）';
+  let causalLine=causalLabel;
+  for(const edge of causal){
+    const next=causalLine+'\n'+edge.line;
+    if(cost('\n'+next)>Math.min(maxCausalBudget,budget-used))continue;
+    causalLine=next;causalEvidence.push(edge);
+  }
+  if(causalEvidence.length){
+    used+=cost('\n'+causalLine);spent.causal=cost('\n'+causalLine);
+    lines.push({kind:'causal',line:causalLine});
+    for(const edge of causalEvidence)details.push({id:edge.id,reason:'显式剧情因果',sources:[edge.source],group:'causal',excerpt:false});
+  }
   // Reuse unused allocations, without re-injecting chapter sources.
   for(const d of regular)take(d,Infinity);
   for(const d of chapterCandidates){
@@ -340,6 +358,6 @@ export function hybrid(rows, entities, query, opt = {}) {
   let next=0;
   if(lines.length)content=header+'\n'+lines.map(d=>d.kind==='summary'?chronological[next++].line:d.line).join('\n');
   summaries.sort((a,b)=>(rows[a]?.sourceMessage??0)-(rows[b]?.sourceMessage??0));
-  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),
+  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalCount:causalEvidence.length,
     threadCount:[...threads.keys()].filter(id=>picked.has(id)).length};
 }
