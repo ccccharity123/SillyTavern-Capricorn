@@ -1,6 +1,7 @@
+import {summaryImportance,priorityEnabled} from './memory-priority.js?v=4.8.0-rc.8';
 import { hasOwn } from './compat.js';
 import {chapterSize,chapterGroups,chapterDocument} from './layers.js?v=4.8.0-rc.5';
-import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.7';
+import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.8';
 
 const candidateChars = 512 * 1024;
 const candidateCount = 512;
@@ -10,6 +11,7 @@ export const shardThreshold = 4000;
 export function createDocumentCorpus(rows, entities, options = {}) {
   const entries = Object.keys(rows).sort((a, b) => (rows[a].sourceMessage ?? -1) - (rows[b].sourceMessage ?? -1));
   const recent = new Set(entries.slice(-3));
+  const enablePriority=priorityEnabled(options),protectedRecent=new Set(entries.slice(-12));
   const categories = new Set(options.categories || []);
   const pins = new Set(options.pins || []);
   const entityRows = new Map();
@@ -19,7 +21,7 @@ export function createDocumentCorpus(rows, entities, options = {}) {
   }
   const summary = key => {
     const doc=summaryProjection(key,rows[key]),name=options.meta?.[key]?.chapter;
-    return {...doc,search:name?name+' '+doc.search:doc.search,pin:!!options.meta?.[key]?.star,recent:recent.has(key)};
+    return {...doc,search:name?name+' '+doc.search:doc.search,pin:!!options.meta?.[key]?.star,recent:recent.has(key),...(enablePriority?{importance:summaryImportance(key,options.meta,options.importance),protectedRecent:protectedRecent.has(key)}:{})};
   };
   const entity = row => ({ ...entityProjection(row, history), pin: pins.has(row.id) });
 
@@ -94,6 +96,18 @@ export function createDocumentCorpus(rows, entities, options = {}) {
     for (const row of entityRows.values()) {
       if (chosen.size >= 160 || used >= threadLimit) break;
       if (row.kind === '伏笔') add(entity(row),threadLimit);
+    }
+    // Relevant high-priority summaries get a small bounded reservation, never
+    // a global recall of old unrelated facts. Normal ranks still retain room.
+    if(enablePriority){
+      const ranked=[...ranks].filter(([,score])=>score>0).sort((a,b)=>b[1]-a[1]).slice(0,24);
+      let protectedCount=0;
+      for(const [id] of ranked){
+        if(protectedCount>=8||used>=candidateChars*.78)break;
+        if(!id.startsWith('s:')||summaryImportance(id.slice(2),options.meta,options.importance).level!=='high')continue;
+        const before=chosen.size;add(resolve(id),candidateChars*.78);
+        if(chosen.size>before)protectedCount++;
+      }
     }
     for (const id of ranks.keys()) add(resolve(id));
     for (const id of Object.keys(echo || {})) add(resolve(id));
