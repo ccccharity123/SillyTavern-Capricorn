@@ -11,7 +11,7 @@ import {createVectorLane} from './vector-lane.js';
 import {createMigration,embedBatch,vectorScope} from './migration.js';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js';
-import {createMemoryData} from './memory-data.js?v=4.8.0-rc.1';
+import {createMemoryData} from './memory-data.js?v=4.8.0-rc.2';
 import {createMessageCatalog} from './message-catalog.js';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js';
@@ -23,11 +23,11 @@ import {createVector} from './vector.js';
 import {hybrid,hybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.1';
 import {createRetrieval} from './retrieval-client.js';
 import {unified} from './unified.js';
-import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.1';
+import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.2';
 import {table,traces,fuzzy} from './traces.js';
-import { createDossier } from './dossier.js?v=4.8.0-rc.1';
+import { createDossier } from './dossier.js?v=4.8.0-rc.2';
 import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.7.0-rc.4';
-import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js';
+import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.2';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
 const missingWorldbook = error => /未能找到世界书|找不到世界书|世界书不存在|worldbook[^\\n]{0,80}(?:not found|does not exist)|(?:not found|does not exist)[^\\n]{0,80}worldbook/i.test(String(error?.message ?? error));
