@@ -1,3 +1,4 @@
+import {relevantContinuity} from './continuity.js?v=4.8.0-rc.7';
 import {planCausalRecall} from './causal-recall.js?v=4.8.0-rc.6';
 import { hasOwn, lastItem } from './compat.js';
 import {chapters} from './layers.js?v=4.8.0-rc.5';
@@ -290,7 +291,22 @@ export function hybrid(rows, entities, query, opt = {}) {
     ?planCausalRecall(opt.causalEntities||[],opt.causalRows,opt.categories,query):[];
   const causalEvidence=[];
   const maxCausalBudget=causal.length?Math.floor(space*.18):0;
-  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+maxCausalBudget)/Math.max(1,space))));
+  const conflicts=opt.mode==='smart'||opt.mode==='deep'
+    ?relevantContinuity(opt.causalEntities||[],opt.causalRows,opt.categories,query,opt.conflictReviewed):[];
+  const conflictEvidence=[];
+  const maxConflictBudget=conflicts.length?Math.floor(space*.12):0;
+  let conflictLine='记忆待核对（仅提醒，不裁定真相；优先当前正文的明确证据，不擅自补全）';
+  for(const issue of conflicts){
+    const next=conflictLine+'\n'+issue.entityKind+'｜'+issue.title+' · '+issue.field+'：第 '+issue.first.floor+' / '+issue.second.floor+' 楼记录不同（'+issue.kind+'）';
+    if(cost('\n'+next)>Math.min(maxConflictBudget,budget-used))continue;
+    conflictLine=next;conflictEvidence.push(issue);
+  }
+  if(conflictEvidence.length){
+    used+=cost('\n'+conflictLine);spent.conflict=cost('\n'+conflictLine);
+    lines.push({kind:'conflict',line:conflictLine});
+    for(const issue of conflictEvidence)details.push({id:issue.id,reason:'记忆待核对',sources:[issue.first.source,issue.second.source],group:'conflict',excerpt:false});
+  }
+  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+maxCausalBudget+(spent.conflict||0))/Math.max(1,space))));
   let chapterSpent=0;
   const queryTerms=[...new Set(tokenize(query))];
   function chapterTake(d,cap){
@@ -358,6 +374,6 @@ export function hybrid(rows, entities, query, opt = {}) {
   let next=0;
   if(lines.length)content=header+'\n'+lines.map(d=>d.kind==='summary'?chronological[next++].line:d.line).join('\n');
   summaries.sort((a,b)=>(rows[a]?.sourceMessage??0)-(rows[b]?.sourceMessage??0));
-  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalCount:causalEvidence.length,
+  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,
     threadCount:[...threads.keys()].filter(id=>picked.has(id)).length};
 }
