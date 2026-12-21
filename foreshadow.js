@@ -1,7 +1,6 @@
 import { normalize } from './traces.js';
 
-const active = new Set(['未解决', '发展中']);
-const closed = new Set(['已回收', '已废弃']);
+import {threadStatus} from './thread-status.js';
 const labels = ['伏笔直中', '场景伏笔', '相关伏笔', '延续伏笔'];
 
 function names(value) {
@@ -42,9 +41,8 @@ export function selectForeshadow(docs, {
       hidden.add(title);
       continue;
     }
-    const status = normalize(thread.status);
-    if (!active.has(status) && !closed.has(status)) continue;
-    const resolved = closed.has(status);
+    const status = threadStatus(thread.status);
+    const resolved = status !== 'active';
     const floor = Number.isSafeInteger(thread.floor) ? thread.floor : lastSourceFloor(doc.sources);
     const existing = threads.get(title);
     if (!existing || floor > existing.floor || floor === existing.floor &&
