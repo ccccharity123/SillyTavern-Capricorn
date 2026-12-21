@@ -1,3 +1,4 @@
+import {castSelection,castNames,castDirect,castLine} from './cast-network.js?v=4.8.0-rc.9';
 import {summaryImportance,priorityEnabled,priorityBonus} from './memory-priority.js?v=4.8.0-rc.8';
 import {relevantContinuity} from './continuity.js?v=4.8.0-rc.7';
 import {planCausalRecall} from './causal-recall.js?v=4.8.0-rc.6';
@@ -212,13 +213,23 @@ export function hybrid(rows, entities, query, opt = {}) {
     const vectorDocs = [...lexical.slice(0, 192).map(item => item.doc), ...docs.filter(doc => doc.pin || doc.recent).slice(0, 64)];
     vectorRanks = opt.vectorRank([...new Map(vectorDocs.map(doc => [doc.id, doc])).values()], query) || vectorRanks;
   }
-  const direct = docs.filter(doc => doc.names?.some(name => q.includes(name)));
+  const network=opt.castNetwork;
+  const cast=network?castSelection(network,opt.castQuery||opt.primaryQuery||query,opt.categories):null;
+  const matchNames=doc=>network?castNames(doc,network,cast.focus):doc.names||[];
+  const direct = docs.filter(doc => network?castDirect(doc,network,cast.focus,query):doc.names?.some(name => q.includes(name)));
   const directIds = new Set(direct.map(doc => doc.id));
-  const related = new Set(direct.flatMap(doc => doc.names));
+  const related = new Set(direct.flatMap(matchNames));
   const prev = opt.echo || {}, echo = {};
   const retained = Object.fromEntries(Object.entries(prev).map(([id, life]) => [id, Math.max(0, life - (opt.advance ? 1 : 0))]));
-  const threads = selectForeshadow(docs, {
-    query: opt.primaryQuery ?? query, sceneHints: opt.sceneHints, lexicalRanks: rank, echo: retained,
+  const threadDocs=network?docs.map(doc=>{
+    if(!doc.thread)return doc;
+    const edge=network.links.get(doc.key);
+    // A participant hint must resolve to a focused canonical person.
+    const people=(edge?.ids||[]).filter(id=>cast.focus.ids.has(id)).map(id=>network.persons.get(id).title);
+    return {...doc,thread:{...doc.thread,people,aliases:(doc.thread.aliases||[]).filter(alias=>!network.tokens.has(norm(alias)))}};
+  }):docs;
+  const threads = selectForeshadow(threadDocs, {
+    query: opt.primaryQuery ?? query, sceneHints: network?[...(opt.sceneHints||[]).filter(h=>!network.tokens.has(norm(h))),...[...cast.focus.ids].map(id=>network.persons.get(id).title)]:opt.sceneHints, lexicalRanks: rank, echo: retained,
     allowFallback: opt.mode === 'smart' || opt.mode === 'deep',
   });
   const candidates = [];
@@ -227,9 +238,9 @@ export function hybrid(rows, entities, query, opt = {}) {
     const threadReason = threads.get(doc.id);
     if(doc.thread&&!doc.mainline&&!doc.pin&&!directIds.has(doc.id)&&!(rank.get(doc.id)<=5))continue;
     if (doc.mainline && !threadReason) continue;
-    const focus = doc.names?.some(name => opt.sceneHints?.includes(name));
+    const focus = matchNames(doc).some(name => opt.sceneHints?.includes(name));
     const exact = directIds.has(doc.id);
-    const link = opt.mode !== 'compact' && doc.names?.some(name => related.has(name));
+    const link = opt.mode !== 'compact' && matchNames(doc).some(name => related.has(name));
     const priorityHit=enablePriority&&doc.kind==='summary'&&doc.importance?.level==='high'&&rank.get(doc.id)<=24;
     const natural = exact || priorityHit || rank.get(doc.id) <= 10 || vectorRanks.has(doc.id) || (threadReason && threadReason !== '延续伏笔');
     const life = natural ? (doc.kind === 'entity' ? 3 : 2) : retained[doc.id] || 0;
@@ -339,7 +350,23 @@ export function hybrid(rows, entities, query, opt = {}) {
     lines.push({kind:'conflict',line:conflictLine});
     for(const issue of conflictEvidence)details.push({id:issue.id,reason:'记忆待核对',sources:[issue.first.source,issue.second.source],group:'conflict',excerpt:false});
   }
-  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+maxCausalBudget+(spent.conflict||0))/Math.max(1,space))));
+  const castEvidence=[];
+  let castContent='人物关系网络（公开参与记录，不代表彼此知情；多人关系不拆成两两关系）';
+  const ambiguousCast=!!cast?.focus.ambiguous.size;
+  if(ambiguousCast)castContent+='\n当前称谓存在多个候选人物，请勿依据称谓合并人物或推断知情。';
+  for(const edge of cast?.edges||[]){
+    if(edge.ids.length>12)continue;
+    const next=castContent+'\n'+castLine(network,edge);
+    if(cost('\n'+next)>Math.min(Math.floor(space*.15),budget-used))continue;
+    castContent=next;castEvidence.push({id:edge.id,source:edge.source,floor:edge.floor,ids:edge.ids});
+  }
+  const castWarning=ambiguousCast&&cost('\n'+castContent)<=Math.min(Math.floor(space*.15),budget-used);
+  if(castEvidence.length||castWarning){
+    used+=cost('\n'+castContent);spent.cast=cost('\n'+castContent);
+    lines.push({kind:'cast',line:castContent});
+    for(const edge of castEvidence)details.push({id:edge.id,reason:'明确人物参与记录',sources:[edge.source],group:'cast',excerpt:false});
+  }
+  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+maxCausalBudget+(spent.conflict||0)+(spent.cast||0))/Math.max(1,space))));
   let chapterSpent=0;
   const queryTerms=[...new Set(tokenize(query))];
   function chapterTake(d,cap){
@@ -407,6 +434,6 @@ export function hybrid(rows, entities, query, opt = {}) {
   let next=0;
   if(lines.length)content=header+'\n'+lines.map(d=>d.kind==='summary'?chronological[next++].line:d.line).join('\n');
   summaries.sort((a,b)=>(rows[a]?.sourceMessage??0)-(rows[b]?.sourceMessage??0));
-  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,
+  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,castCount:castEvidence.length,castAmbiguous:castWarning,
     threadCount:[...threads.keys()].filter(id=>picked.has(id)).length};
 }
