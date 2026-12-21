@@ -1,3 +1,4 @@
+import {summaryImportance,priorityEnabled,priorityBonus} from './memory-priority.js?v=4.8.0-rc.8';
 import {relevantContinuity} from './continuity.js?v=4.8.0-rc.7';
 import {planCausalRecall} from './causal-recall.js?v=4.8.0-rc.6';
 import { hasOwn, lastItem } from './compat.js';
@@ -132,9 +133,10 @@ export function buildDocs(rows, entities, opt = {}) {
   const recent = Object.entries(rows);
   if(recent.some((entry,i)=>i>0 && recent[i-1][1].sourceMessage < entry[1].sourceMessage)) recent.sort((a,b)=>b[1].sourceMessage-a[1].sourceMessage);
   opt.summaryCache?.prune(rows);
+  const enablePriority=priorityEnabled(opt);
   const docs = recent.map(([key,row],index)=>{
     const doc=opt.summaryCache?.get(key,row)||summaryProjection(key,row),name=opt.meta?.[key]?.chapter;
-    return {...doc,search:name?name+' '+doc.search:doc.search,pin:!!opt.meta?.[key]?.star,recent:index<3};
+    return {...doc,search:name?name+' '+doc.search:doc.search,pin:!!opt.meta?.[key]?.star,recent:index<3,...(enablePriority?{importance:summaryImportance(key,opt.meta,opt.importance),protectedRecent:index<12}:{})};
   });
   if (opt.mode !== 'archive') {
     const categories = opt.categories || [];
@@ -151,12 +153,12 @@ export function buildDocs(rows, entities, opt = {}) {
 }
 // Extract verbatim, query-relevant windows; never rewrite the source.
 export function excerpt(line,query,limit){
- const chars=[...line]; if(cost(line)<=limit)return line;
+ if(cost(line)<=limit)return line;
  const terms=[...new Set(tokenize(query))]; const parts=line.match(/[^。！？；\n]+[。！？；\n]?/gu)||[line];
- const ranked=parts.map((p,i)=>({p,i,s:terms.reduce((n,t)=>n+(norm(p).includes(t)?1:0),0)})).sort((a,b)=>b.s-a.s||a.i-b.i);
+ const ranked=parts.map((p,i)=>{const normalized=norm(p);return {p,i,s:terms.reduce((n,t)=>n+Number(normalized.includes(t)),0)};}).sort((a,b)=>b.s-a.s||a.i-b.i);
  const prefix='[原文摘录，非完整记录] '; if(cost(prefix)>=limit)return '';
  const chosen=[];
- const best=ranked[0]?.p||chars.join('');
+ const best=ranked[0]?.p||line;
  // Reserve the highest-evidence sentence before considering cheaper, weaker sentences.
  if(cost(prefix+best)>limit){
    const a=[...best];
@@ -167,11 +169,26 @@ export function excerpt(line,query,limit){
    const text=normalized.join('');
    const hits=[];
    for(const t of terms){let at=text.indexOf(t), count=0;while(at>=0&&count++<64){hits.push({at:offsets[at],end:offsets[at+t.length-1]+1,t});at=text.indexOf(t,at+1);}}
-   const bytes=c=>new TextEncoder().encode(c).length;
+   const bytes=c=>{const cp=c.codePointAt(0);return cp<0x80?1:cp<0x800?2:cp<0x10000?3:4;};
    const cap=2*limit-cost(prefix+'… …')*2;
    const sums=[0];for(const c of a)sums.push(lastItem(sums)+bytes(c));
    let center=0, bestScore=-1;
-   for(const h of hits){const left=Math.max(0,sums[h.at]-Math.floor(cap*.2));const right=left+cap;const score=new Set(hits.filter(x=>sums[x.at]>=left&&sums[x.end]<=right).map(x=>x.t)).size;if(score>bestScore){bestScore=score;center=h.at;}}
+   // Score exact same windows with a sweep instead of a quadratic scan.
+   // End-sorted additions and start-sorted removals preserve complete matches.
+   const starts=hits.map((h,i)=>({...h,i,start:sums[h.at],finish:sums[h.end]})).sort((x,y)=>x.start-y.start||x.i-y.i);
+   const ends=[...starts].sort((x,y)=>x.finish-y.finish||x.i-y.i);
+   const counts=new Map(),active=new Set();
+   let added=0,removed=0,bestIndex=Infinity;
+   for(const h of starts){
+     const left=Math.max(0,h.start-Math.floor(cap*.2)),right=left+cap;
+     while(removed<starts.length&&starts[removed].start<left){
+       const x=starts[removed++];if(active.delete(x.i)){const n=counts.get(x.t)-1;if(n)counts.set(x.t,n);else counts.delete(x.t);}
+     }
+     while(added<ends.length&&ends[added].finish<=right){
+       const x=ends[added++];if(x.start>=left){active.add(x.i);counts.set(x.t,(counts.get(x.t)||0)+1);}
+     }
+     if(counts.size>bestScore||counts.size===bestScore&&h.i<bestIndex){bestScore=counts.size;bestIndex=h.i;center=h.at;}
+   }
    let start=center,end=center,used=0;
    const leftCap=Math.floor(Math.max(0,cap)*.2);
    while(start>0 && used+bytes(a[start-1])<=leftCap){used+=bytes(a[--start]);}
@@ -205,6 +222,7 @@ export function hybrid(rows, entities, query, opt = {}) {
     allowFallback: opt.mode === 'smart' || opt.mode === 'deep',
   });
   const candidates = [];
+  const enablePriority=priorityEnabled(opt);
   for (const doc of docs) {
     const threadReason = threads.get(doc.id);
     if(doc.thread&&!doc.mainline&&!doc.pin&&!directIds.has(doc.id)&&!(rank.get(doc.id)<=5))continue;
@@ -212,19 +230,20 @@ export function hybrid(rows, entities, query, opt = {}) {
     const focus = doc.names?.some(name => opt.sceneHints?.includes(name));
     const exact = directIds.has(doc.id);
     const link = opt.mode !== 'compact' && doc.names?.some(name => related.has(name));
-    const natural = exact || rank.get(doc.id) <= 10 || vectorRanks.has(doc.id) || (threadReason && threadReason !== '延续伏笔');
+    const priorityHit=enablePriority&&doc.kind==='summary'&&doc.importance?.level==='high'&&rank.get(doc.id)<=24;
+    const natural = exact || priorityHit || rank.get(doc.id) <= 10 || vectorRanks.has(doc.id) || (threadReason && threadReason !== '延续伏笔');
     const life = natural ? (doc.kind === 'entity' ? 3 : 2) : retained[doc.id] || 0;
     if (life) echo[doc.id] = life;
     let reason;
     if (doc.kind === 'chapter') reason = rank.get(doc.id) <= 5 || vectorRanks.has(doc.id) ? '章节索引' : '';
     else reason = (doc.pin && '核心/星标') || threadReason || (doc.recent && '近期剧情') ||
-      (exact && '实体命中') || (link && '实体关联') ||
+      (exact && '实体命中') || (link && '实体关联') || (priorityHit && '重点历史命中') ||
       (natural && (vectorRanks.has(doc.id) ? '向量/RRF' : 'BM25')) || (life && '余温');
     if (!reason) continue;
     const lexicalWeight = rank.has(doc.id) ? 60 / (60 + rank.get(doc.id)) : 0;
     const vectorWeight = vectorRanks.has(doc.id) ? 60 / (60 + vectorRanks.get(doc.id)) : 0;
     const score = (doc.pin ? 100 : 0) + (threadReason ? 8 : 0) + (doc.recent ? 30 : 0) +
-      (exact ? 20 : 0) + (focus ? 12 : 0) + (link ? 5 : 0) + lexicalWeight + vectorWeight + life * .5;
+      (exact ? 20 : 0) + (focus ? 12 : 0) + (link ? 5 : 0) + lexicalWeight + vectorWeight + life * .5 + (enablePriority&&natural?priorityBonus(doc):0);
     candidates.push({ ...doc, reason, score });
   }
   candidates.sort((a, b) => b.score - a.score);
@@ -235,7 +254,7 @@ export function hybrid(rows, entities, query, opt = {}) {
   const spent = {};
   const recentText = exactText(opt.visible);
   const group = doc => doc.pin ? 'core' : doc.mainline ? 'thread' : doc.recent ? 'recent' : doc.kind === 'entity' ? 'entity' : 'remote';
-  let content = '', filtered = 0, used = cost(header);
+  let content = '', filtered = 0, used = cost(header), compressedCount=0, priorityCount=0;
 
   function take(doc, cap) {
     if (picked.has(doc.id) || rejected.has(doc.id) || doc.kind==='summary'&&chapterSources.has(doc.key)) return;
@@ -249,7 +268,21 @@ export function hybrid(rows, entities, query, opt = {}) {
     }
     const category = group(doc);
     const room = Math.min(budget - used, cap - (spent[category] || 0));
-    let line = doc.line;
+    let line = doc.line, compressed=false;
+    // Do not proactively shorten stars, verified historical anchors, recent history,
+    // strongest lexical/vector hits, or structured high/significant evidence.
+    const eligibleCompression=enablePriority&&doc.kind==='summary'&&!doc.pin&&!doc.recent&&!doc.protectedRecent&&
+      doc.id!==opt.recallAnchor&&!(rank.get(doc.id)<=3)&&!vectorRanks.has(doc.id)&&
+      ['normal','low'].includes(doc.importance?.level);
+    if(eligibleCompression){
+      const limit=doc.importance.level==='low'?(opt.mode==='deep'?180:120):(opt.mode==='deep'?300:220);
+      const target=Math.min(room,limit);
+      if(cost('\n'+line)>target&&target>=100){
+        const label='楼层 '+doc.floor+'｜'+(doc.storyTime||'时间未确认')+'｜'+(doc.title||'摘要')+'：';
+        const fragment=excerpt(String(doc.body??''),query,target-cost('\n'+label));
+        if(fragment&&cost('\n'+label+fragment)<=target){line=label+fragment;compressed=true;}
+      }
+    }
     if (cost('\n' + line) > room) {
       if (doc.kind === 'entity') {
         // A structured excerpt may only omit history, so a label cannot outlive its current state.
@@ -271,9 +304,9 @@ export function hybrid(rows, entities, query, opt = {}) {
     seen.add(key);
     if (eventKey && line === doc.line && line === summaryProjection(doc.key, rows[doc.key] || {}).line) seenEvents.add(eventKey);
     picked.add(doc.id);
-    if (doc.kind === 'summary') summaries.push(doc.key);
+    if (doc.kind === 'summary'){summaries.push(doc.key);if(compressed)compressedCount++;if(enablePriority&&doc.importance?.level==='high')priorityCount++;}
     else if (doc.kind === 'entity') selected.push(doc.key);
-    details.push({ id: doc.key, reason: doc.reason, sources: doc.sources, group: category, excerpt: !!doc.excerpted || line !== doc.line });
+    details.push({ id: doc.key, reason: doc.reason, sources: doc.sources, group: category, excerpt: !!doc.excerpted || line !== doc.line,...(enablePriority&&doc.importance?{importance:doc.importance.level,priorityReasons:doc.importance.reasons,compressed}:{}) });
   }
   const anchor=opt.recallAnchor&&candidates.find(d=>d.id===opt.recallAnchor&&d.kind==='summary');
   const space=Math.max(0,budget-cost(header));
@@ -316,8 +349,8 @@ export function hybrid(rows, entities, query, opt = {}) {
       !seenEvents.has(summaryEventKey(summaryProjection(k,rows[k]))));
     const ranked=entries.map(k=>{
       const text=norm(rows[k].title+' '+rows[k].content);
-      return {k,hits:queryTerms.reduce((n,term)=>n+Number(text.includes(term)),0)};
-    }).sort((a,b)=>b.hits-a.hits||rows[a.k].sourceMessage-rows[b.k].sourceMessage);
+      return {k,hits:queryTerms.reduce((n,term)=>n+Number(text.includes(term)),0),weight:enablePriority?priorityBonus({importance:summaryImportance(k,opt.meta,opt.importance)}):0};
+    }).sort((a,b)=>b.hits-a.hits||b.weight-a.weight||rows[a.k].sourceMessage-rows[b.k].sourceMessage);
     const label='章节回顾（原文摘录）｜'+(d.chapterTitle||'历史阶段');
     let available=Math.min(cap,budget-used)-cost('\n'+label), parts=[];
     const localEvents=new Set();
@@ -374,6 +407,6 @@ export function hybrid(rows, entities, query, opt = {}) {
   let next=0;
   if(lines.length)content=header+'\n'+lines.map(d=>d.kind==='summary'?chronological[next++].line:d.line).join('\n');
   summaries.sort((a,b)=>(rows[a]?.sourceMessage??0)-(rows[b]?.sourceMessage??0));
-  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,
+  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,
     threadCount:[...threads.keys()].filter(id=>picked.has(id)).length};
 }
