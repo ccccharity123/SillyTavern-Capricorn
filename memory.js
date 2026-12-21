@@ -1,3 +1,4 @@
+import { sameSources, createScanRetry, auditMemory, planSummaryImport } from './memory-integrity.js';
 import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
 import { stripTheater } from './legacy-content.js';
 import { hasOwn } from './compat.js';
@@ -25,7 +26,7 @@ import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js';
 import {table,traces,fuzzy} from './traces.js';
 import { createDossier } from './dossier.js';
-import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js';
+import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.7.0-rc.4';
 import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
@@ -312,14 +313,13 @@ export async function startMemory(shared) {
   // 剧情日期解析：支持年月日、月日、中文上午/中午/下午、起止范围和跨日。
   // 缺少年份时仅使用用户在设置中确认的剧情年份，不以现实年份填充。
   function storyYear(){const y=Number(config().storyYear||0);return y>=1000&&y<=9999?y:null;}
-  function parseStoryTime(content){
+  function parseStoryTime(content,baseYear=storyYear()){
     const original=String(content||'');
     const cn=s=>{const d='零一二三四五六七八九';if(s.includes('十')){const [a,b]=s.split('十');return (a?d.indexOf(a):1)*10+(b?d.indexOf(b):0);}return Number([...s].map(c=>d.indexOf(c)).join(''));};
     content=original.normalize('NFKC').replace(/([一二三四五六七八九十零]+)([月日])/g,(_,n,u)=>cn(n)+u);
     const raw=String(content||'').replace(/^[^：:\n]{0,24}[：:]\s*/,'').replace(/\s+/g,' ');
     const dateRe=/(?:(\d{4})\s*[年\/-])?\s*(\d{1,2})\s*[月\/-]\s*(\d{1,2})\s*日?/g;
     const matches=[...raw.matchAll(dateRe)];if(!matches.length)return original.match(/(?:剧情时间|时间)[：:]\s*([^\n|｜]+)/)?.[1]?.trim()||null;
-    const baseYear=storyYear();
     function stamp(y,mo,da,time){
       mo=Number(mo);da=Number(da);y=y?Number(y):baseYear;
       if(mo<1||mo>12||da<1||da>31)return null;
@@ -606,7 +606,7 @@ export async function startMemory(shared) {
     changed();
   }
   async function addMemory(candidate,title,content,restore=false){return serial(async()=>{
-    const id=candidate.chat;check(id);if(blocked(candidate.key)&&!restore)throw Error('该版本摘要已删除');const source=getMessages().find(m=>m.message_id===candidate.id);
+    const id=candidate.chat;check(id);if(blocked(candidate.key)&&!restore)throw Error('该版本摘要已删除');const source=readFloor(candidate.id);
     if(!source||hash(String(source.message??''))!==candidate.key.split(':').slice(1).join(':'))throw Error('原始正文已改变，请重新审核');
     const rows={...records()};
     if(rows[candidate.key]&&!blocked(candidate.key))return notice('这条摘要已经归档');
@@ -633,8 +633,8 @@ export async function startMemory(shared) {
     if(choice==='confirm'){
       const title=$('#shiyi-title',wrap).value.trim()||`剧情摘要 ${n}`;
       const content=$('#shiyi-content',wrap).value.trim();
-      if(!content){notice('摘要为空，未注入');return;}
-      try{await addMemory(candidate,title,content);}catch(e){error(e);if(!state.disposed&&identity()===candidate.chat&&!blocked(candidate.key)&&getMessages().some(m=>m.message_id===candidate.id&&`${m.message_id}:${hash(String(m.message??''))}`===candidate.key))state.queue.unshift(candidate);}
+      if(!content){if(identity()===candidate.chat&&!state.disposed)state.deferred.set(candidate.id,candidate);notice('摘要为空，已保留待审核');return;}
+      try{await addMemory(candidate,title,content);}catch(e){error(e);if(!state.disposed&&identity()===candidate.chat&&!blocked(candidate.key)&&!records()[candidate.key])state.deferred.set(candidate.id,candidate);}
     } else if(choice==='reject'){if(identity()===candidate.chat)markDeleted([candidate.key]);state.seen.add(candidate.key);notice('已拒绝，本次运行不再提示该摘要');}
     else if(choice==='later'&&identity()===candidate.chat&&!state.disposed){state.deferred.set(candidate.id,candidate);state.seen.add(candidate.key);notice('已暂缓：本楼层不会自动重复弹窗，可点击「待审核」手动处理');}
   }
@@ -663,14 +663,6 @@ export async function startMemory(shared) {
     });
   }
   const generationMessages=type=>getMessageSource({swipe:type==='swipe'});
-  function sameSources(previous,current){
-    if(!Array.isArray(previous)||!Array.isArray(current)){
-      return previous.source?.scope===current.source?.scope&&previous.source?.revision===current.source?.revision&&
-        previous.source?.last===current.source?.last&&previous.excludeFloor===current.excludeFloor;
-    }
-    return previous.length===current.length&&previous.every((m,i)=>
-      m.message_id===current[i].message_id&&m.message===current[i].message&&m.is_hidden===current[i].is_hidden);
-  }
   async function prepareGeneration(chat,type,contextSize){
     const id=identity();
     invalidateGeneration();
@@ -789,12 +781,13 @@ export async function startMemory(shared) {
     }else if(typeof hostWindow.requestIdleCallback==='function')hostWindow.requestIdleCallback(()=>void run());
     else setTimeout(()=>void run(),50);
   }
+  const scanRetry=createScanRetry();
   async function scan(task){
     if(shared.flags.memory===false||state.busy||state.disposed||generation)return;
-    const id=identity();if(!id)return;
+    const id=identity();if(!id||!scanRetry.ready(id))return;
     if(id!==state.current){retrieval.stop();vector.reset();migration.reset();migrationScope="";state.closeModal?.();state.current=id;state.seen.clear();state.deferred.clear();state.stability.clear();state.queue=[];state.reviewRevision=undefined;archiveRevision++;}
     let messages;
-    state.busy=true;try{messages=await verifyGlobal(false);}catch(e){error(e);return;}finally{state.busy=false;}
+    state.busy=true;try{messages=await verifyGlobal(false);}finally{state.busy=false;}
     if(!messages||id!==identity()||generation)return;
     task?.check();
     if(shared?.flags?.memory===false||state.open)return;
@@ -811,6 +804,7 @@ export async function startMemory(shared) {
       for(const [floor,q] of state.deferred)if(q.chat!==id||liveKey(floor)!==q.key||deleted[q.key])state.deferred.delete(floor);
       const now=Date.now();
       const tags=JSON.stringify([cfg.start,cfg.end]);
+      if(tags!==state.reviewTags)state.stability.clear();
       const changedFloors=source&&tags===state.reviewTags?source.changesSince(state.reviewRevision):null;
       const inspect=changedFloors?[...changedFloors].map(at).filter(Boolean):source?source.values():messages;
       for(const m of inspect){
@@ -833,7 +827,7 @@ export async function startMemory(shared) {
       }
       state.reviewRevision=source?.revision;
       state.reviewTags=tags;
-    }catch(e){error(e);}finally{state.busy=false;}
+    }finally{state.busy=false;}
     const mc=config();
     inputWarmSnapshot={id,messages,version:state.messageVersion?.(),revision:archiveRevision};
     warmLocal(id,messages,mc);
@@ -898,16 +892,25 @@ export async function startMemory(shared) {
     if(choice!=='confirm')return;
     const selected=[...list.children].map((row,i)=>({candidate:candidates[i],enabled:$('.shiyi-h-check',row).checked,title:$('.shiyi-h-title',row).value.trim(),content:$('.shiyi-h-text',row).value.trim()})).filter(x=>x.enabled&&x.content);
     if(!selected.length)return notice('没有选中有效摘要');
-    let ok=0,failed=0;
-    for(const item of selected){
-      if(identity()!==chat){notice(`聊天已切换，已成功导入 ${ok} 条，停止后续写入`);return;}
-      try{
-        if(!records()[item.candidate.key]||blocked(item.candidate.key))await addMemory(item.candidate,item.title||`剧情摘要 1`,item.content,true);
-        state.queue=state.queue.filter(q=>q.key!==item.candidate.key);
-        ok++;
-      }catch(e){failed++;console.error('[拾忆] 批量导入失败：第'+item.candidate.id+'楼',e);break;}
-    }
-    notice(`历史导入：成功 ${ok} 条${failed?'；失败 1 条，请检查控制台后重试':''}`);
+    try{
+      const report=await serial(async()=>{
+        check(chat);
+        // Refresh all selected floors together and write once.
+        for(const item of selected)messageCatalog.touch(item.candidate.id);
+        const source=messageCatalog.snapshot({reconcile:true});
+        const data=vars().shiyi_v01||{},year=storyYear();
+        const {records:rows,deletedKeys,archiveUI,restored,skipped}=planSummaryImport(data,selected,
+          floor=>{const message=source.get(floor);return message&&sourceKey(message);},
+          content=>parseStoryTime(content,year));
+        if(restored.size){
+          await writeRows(chat,rows,{deletedKeys,archiveUI});
+          state.queue=state.queue.filter(q=>!restored.has(q.key));
+          for(const key of restored){state.seen.add(key);state.deferred.delete(rows[key].sourceMessage);}
+        }
+        return {ok:restored.size,skipped};
+      });
+      notice('历史导入：成功 '+report.ok+' 条，跳过 '+report.skipped+' 条已归档或来源变化的摘要');
+    }catch(e){error(e);}
   }
   // 归档必须由用户明确点击确认。只处理已核验来源的连续摘要覆盖段，保留近期消息。
   // 默认不开启自动隐藏；可在此手动归档并恢复。setChatMessages 的实际上下文行为需酒馆端验证。
@@ -1109,6 +1112,15 @@ export async function startMemory(shared) {
       notice('已恢复 '+count+' 条，跳过 '+(entry.keys.length-count)+' 条。跳过的条目请核对原楼层及版本。');
     }
     function restore(k,r){return restoreEntries({scope:id,time:r.deletedAt,keys:[k]});}
+    const audit=button('记忆健康检查',async()=>{
+      messageCatalog.invalidate();
+      const source=messageCatalog.snapshot({reconcile:true});
+      const data=vars().shiyi_v01||{};
+      const report=auditMemory(data,floor=>{const m=source.get(floor);return m&&sourceKey(m);});
+      check(id);
+      const duplicates=report.duplicates.slice(0,15).map(floors=>'第 '+floors.slice(0,20).join('、')+' 楼').join('\n');
+      await uiAlert('有效 '+report.active+' 条\n已删除 '+report.deleted+' 条\n来源不匹配 '+report.inactive+' 条\n格式或来源字段待核对 '+report.invalid+' 条\n内容重复 '+report.duplicates.length+' 组（仅提示，不自动删除）'+(duplicates?'\n'+duplicates:''),{doc:hostDocument,title:'拾忆健康检查'});
+    });
     function refreshBatches(data){
       options=availableBatches(data,id);
       batches.replaceChildren();
@@ -1123,7 +1135,7 @@ export async function startMemory(shared) {
       for(const [k,r] of matches.slice(page*limit,(page+1)*limit)){const row=hostDocument.createElement('div');row.className='shiyi-history-item';const title=hostDocument.createElement('strong');title.textContent=`${meta[k]?.star?'★ ':''}${r.title} · 第${r.sourceMessage}楼`;const text=hostDocument.createElement('p');text.textContent=r.content;const details=hostDocument.createElement('details');const summary=hostDocument.createElement('summary');summary.textContent='查看完整摘要';details.append(summary,text);row.append(title,details);
         if(trash){row.append(button('恢复',()=>restore(k,r)));}else{const cb=hostDocument.createElement('input');cb.type='checkbox';cb.checked=selected.has(k);cb.style.width='auto';cb.onchange=()=>cb.checked?selected.add(k):selected.delete(k);row.prepend(cb);row.append(button(meta[k]?.star?'取消星标':'星标',()=>{archivePatch({meta:{...archive().meta,[k]:{...meta[k],star:!meta[k]?.star}}});changed();render();}),button('章节',async()=>{const chapter=await uiPrompt('输入章节名称（留空取消归类）：',meta[k]?.chapter||'',{doc:hostDocument,title:'设置章节',placeholder:'章节名称'});if(chapter!==null){archivePatch({meta:{...archive().meta,[k]:{...meta[k],chapter:chapter.trim()}}});changed();render();uiToast('章节已更新',{doc:hostDocument,kind:'success'});}}),button('溯源',()=>{if(jump(r.sourceMessage))state.closeModal?.();else uiToast('请先加载该历史楼层',{doc:hostDocument,kind:'warn'});}),button('编辑',()=>{state.closeModal?.();return editMemory(id,k);}),button('历史',async()=>{state.closeModal?.();const box=hostDocument.createElement('div');for(const v of archive().history?.[k]||[]){const p=hostDocument.createElement('p');p.textContent=v.savedAt+' · '+v.title+'\n'+v.content;box.append(p,button('回退此版本',async()=>{await serial(async()=>{check(id);const rows={...records()};if(!rows[k]||blocked(k))throw Error('记忆已失效');currentSource(rows[k].sourceMessage,k);const patch=snapshot(k,rows[k],'回退前');rows[k]={...rows[k],title:v.title,content:v.content,storyTime:parseStoryTime(v.content)};await writeRows(id,rows,patch);});state.closeModal?.();}));}if(!box.children.length)box.textContent='暂无历史版本';await modal('修改历史',box,[{label:'返回',value:'close'}]);if(identity()===id&&!state.open)await manage();}),button('删除',()=>remove([k])));if(meta[k]?.chapter){const p=hostDocument.createElement('p');p.textContent='章节：'+meta[k].chapter;row.append(p);}}
         list.append(row);}}
-    search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);container.append(search,filter,stats,batch,batches,recover,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
+    search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);container.append(search,filter,stats,audit,batch,batches,recover,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
   }
   async function settings(){
     if(state.open)return;
@@ -1410,7 +1422,18 @@ export async function startMemory(shared) {
   } catch(e) { console.warn('[拾忆] 脚本按钮绑定失败',e); }
   state.validate=verifyGlobal;
   state.messageVersion=messageCatalog.version;
-  state.tick=task=>scan(task).catch(e=>{if(!task?.signal.aborted)error(e);});
+  state.tick=async task=>{
+    const id=identity();
+    if(!id||!scanRetry.ready(id)||state.busy||generation)return;
+    try{await scan(task);if(identity()===id&&!task?.signal.aborted)scanRetry.success(id);}
+    catch(e){
+      if(task?.signal.aborted||identity()!==id||state.disposed)return;
+      const attempts=scanRetry.fail(id);
+      console.warn('[拾忆] 后台任务将自动重试',e);
+      if(attempts===1)notice('拾忆后台任务暂时失败，将自动重试');
+      throw e;
+    }
+  };
   state.pending=()=>state.queue.length+state.deferred.size;
   state.diagnostics=()=>{
     const id=identity();
@@ -1422,6 +1445,7 @@ export async function startMemory(shared) {
     }catch{mode='等待酒馆助手';}
     return {
       '记忆模式':mode,
+      '后台重试':scanRetry.status(id).failures?Math.ceil(scanRetry.status(id).wait/1000)+' 秒后重试':'正常',
       '最近动态注入':prepared?`${prepared.summaries?.length||0} 条摘要 / ${prepared.estimate||0} 估算 Token（上限 ${prepared.budget}）`:'暂无',
       '场景召回':({direct:'当前输入命中',expanded:'已用近期场景扩查',weak:'线索有限',none:'无有效查询'})[prepared?.recallStage]||'暂无',
       '未结伏笔':prepared?.threadCount??0,
