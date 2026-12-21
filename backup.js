@@ -71,6 +71,11 @@ function archiveData(input = {}) {
     meta: dictionary(input.meta, row => fields(row, { star: boolean, chapter: text }, '剧情便签'), '剧情便签'),
     history: dictionary(input.history, (rows, key) => list(rows, row => keyedSource(row, key), '摘要历史'), '摘要历史'),
     trash: dictionary(input.trash, keyedSource, '摘要回收站'),
+    batches: list(input.batches, row => {
+      requireValue(record(row) && nonemptyText(row.scope) && text(row.time) && strings(row.keys) &&
+        row.keys.every(key => !forbidden.has(key)), '摘要删除批次格式无效');
+      return { scope: row.scope, time: row.time, keys: [...new Set(row.keys)] };
+    }, '摘要删除批次').slice(0,10),
     dossier: list(input.dossier, row => {
       requireValue(record(row) && nonemptyText(row.id) && !forbidden.has(row.id) && text(row.title), '手动档案格式无效');
       return fields(row, { id: text, kind: text, title: text, people: text, status: text, body: text, sources: strings, updatedAt: text }, '手动档案');
@@ -252,6 +257,7 @@ export function mergeMemoryBackup(current, incoming) {
       meta,
       history,
       trash: { ...newArchive.trash, ...oldArchive.trash },
+      batches: appendMissing(oldArchive.batches, newArchive.batches, row=>JSON.stringify([row.scope,row.time,row.keys])).slice(0,10),
       dossier: appendMissing(oldArchive.dossier, newArchive.dossier.filter(row => !oldArchive.traceHidden?.[row.id]), row => row.id),
       traceHidden: { ...newArchive.traceHidden, ...oldArchive.traceHidden },
       weavePins: appendMissing(oldArchive.weavePins, newArchive.weavePins, value => value),
