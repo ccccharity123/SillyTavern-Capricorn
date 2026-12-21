@@ -1,3 +1,4 @@
+import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
 import { sameSources, createScanRetry, auditMemory, planSummaryImport } from './memory-integrity.js';
 import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
 import { stripTheater } from './legacy-content.js';
@@ -25,8 +26,8 @@ import {createRetrieval} from './retrieval-client.js';
 import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.3';
 import {table,traces,fuzzy} from './traces.js';
-import { createDossier } from './dossier.js?v=4.8.0-rc.3';
-import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.3';
+import { createDossier } from './dossier.js?v=4.8.0-rc.4';
+import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.4';
 import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.2';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
@@ -313,46 +314,7 @@ export async function startMemory(shared) {
   // 剧情日期解析：支持年月日、月日、中文上午/中午/下午、起止范围和跨日。
   // 缺少年份时仅使用用户在设置中确认的剧情年份，不以现实年份填充。
   function storyYear(){const y=Number(config().storyYear||0);return y>=1000&&y<=9999?y:null;}
-  function parseStoryTime(content,baseYear=storyYear()){
-    const original=String(content||'');
-    const cn=s=>{const d='零一二三四五六七八九';if(s.includes('十')){const [a,b]=s.split('十');return (a?d.indexOf(a):1)*10+(b?d.indexOf(b):0);}return Number([...s].map(c=>d.indexOf(c)).join(''));};
-    content=original.normalize('NFKC').replace(/([一二三四五六七八九十零]+)([月日])/g,(_,n,u)=>cn(n)+u);
-    const raw=String(content||'').replace(/^[^：:\n]{0,24}[：:]\s*/,'').replace(/\s+/g,' ');
-    const dateRe=/(?:(\d{4})\s*[年\/-])?\s*(\d{1,2})\s*[月\/-]\s*(\d{1,2})\s*日?/g;
-    const matches=[...raw.matchAll(dateRe)];if(!matches.length)return original.match(/(?:剧情时间|时间)[：:]\s*([^\n|｜]+)/)?.[1]?.trim()||null;
-    function stamp(y,mo,da,time){
-      mo=Number(mo);da=Number(da);y=y?Number(y):baseYear;
-      if(mo<1||mo>12||da<1||da>31)return null;
-      let wd='年份待确认';
-      if(y){const d=new Date(Date.UTC(y,mo-1,da));if(d.getUTCMonth()!==mo-1||d.getUTCDate()!==da)return null;wd='星期'+'日一二三四五六'[d.getUTCDay()];}
-      const prefix=(y?`${y}年`:'年份待确认｜')+`${String(mo).padStart(2,'0')}月${String(da).padStart(2,'0')}日`;
-      return `${prefix} ${wd==='年份待确认'?'':wd+' '}${time||'时间待确认'}`.trim();
-    }
-    function clock(segment){
-      const m=segment.match(/(凌晨|早上|上午|中午|下午|傍晚|晚上|夜间)?\s*(\d{1,2})\s*[:：点时]\s*(\d{1,2})?\s*分?/);
-      if(!m)return /(?:凌晨|早上|上午|中午|下午|傍晚|晚上|夜间)/.exec(segment)?.[0]||null;
-      let h=Number(m[2]),min=Number(m[3]||0);if(h>23||min>59)return null;
-      const period=m[1]||'';
-      if(['下午','傍晚','晚上','夜间'].includes(period)&&h<12)h+=12;
-      if(period==='中午'&&h<11)h+=12;
-      if(period==='凌晨'&&h===12)h=0;
-      if(['上午','早上'].includes(period)&&h===12)h=0;
-      return `${String(h).padStart(2,'0')}:${String(min).padStart(2,'0')}`;
-    }
-    const first=matches[0],second=matches[1];
-    const firstEnd=second?second.index:Math.min(raw.length,first.index+65);
-    const segment=raw.slice(first.index+first[0].length,firstEnd).split(/[，。；;]/)[0];
-    const startClock=clock(segment.split(/至|到|—|–|~|～/)[0]);
-    const start=stamp(first[1],first[2],first[3],startClock);if(!start)return null;
-    if(second&&second.index-first.index<75){
-      const secondSegment=raw.slice(second.index+second[0].length,second.index+second[0].length+30).split(/[，。；;]/)[0];
-      const end=stamp(second[1]||first[1],second[2],second[3],clock(secondSegment));
-      return end?`${start} — ${end}`:start;
-    }
-    const range=segment.match(/(?:至|到|—|–|~|～)\s*((?:(?:凌晨|早上|上午|中午|下午|傍晚|晚上|夜间)\s*)?\d{1,2}\s*[:：点时]\s*\d{0,2})/);
-    if(range){const endClock=clock(range[1]);if(endClock)return `${start} — ${endClock}`;}
-    return start;
-  }
+  function parseStoryTime(content,baseYear=storyYear()){return storyTimeLabel(content,baseYear);}
   function modal(title, body, buttons, registerFinish) {
     return new Promise(resolve => {
       const overlay = hostDocument.createElement('div');
@@ -1042,15 +1004,47 @@ export async function startMemory(shared) {
   }
   async function timeline(){
     if(state.open)return;
-    const rows=Object.values(numbered(activeRecords())).filter(r=>Number.isInteger(r.sourceMessage)).sort((a,b)=>a.sourceMessage-b.sourceMessage);
-    const box=hostDocument.createElement('div');
-    if(!rows.length)box.textContent='暂无记忆';
-    for(const r of rows){const item=hostDocument.createElement('div');item.className='shiyi-history-item';
-      const when=parseStoryTime(r.content)||r.storyTime||'日期未识别（请检查摘要格式）';
-      item.textContent=`第${r.sourceMessage}楼 · ${when}\n${r.title||'剧情摘要'}：${String(r.content||'').slice(0,160)}`;
-      item.style.whiteSpace='pre-wrap';box.append(item);
+    const id=identity();if(!id)return;
+    const rows=await state.timelineRows();
+    check(id);
+    const D=hostDocument,box=D.createElement('div'),sort=D.createElement('select'),filter=D.createElement('select'),chapter=D.createElement('select');
+    sort.setAttribute('aria-label','时间轴排序');filter.setAttribute('aria-label','叙事时态筛选');
+    for(const [v,t] of [['floor','按楼层'],['date','按剧情日期（年份明确优先）']]){
+      const option=D.createElement('option');option.value=v;option.textContent=t;sort.append(option);
     }
-    await modal('拾忆 · 剧情时间轴（按楼层）',box,[{label:'关闭',value:'close'}]);
+    for(const [v,t] of [['all','全部时态'],['current','当前剧情'],['other','回忆、倒叙及其他时态']]){
+      const option=D.createElement('option');option.value=v;option.textContent=t;filter.append(option);
+    }
+    chapter.setAttribute('aria-label','剧情章节');
+    for(const name of ['',...new Set(rows.map(row=>row.chapter).filter(Boolean))]){
+      const option=D.createElement('option');option.value=name;option.textContent=name||'全部章节';chapter.append(option);
+    }
+    const starLabel=D.createElement('label'),star=D.createElement('input');
+    star.type='checkbox';starLabel.append(star,' 仅星标记忆');
+    const list=D.createElement('div'),stats=D.createElement('p'),previous=D.createElement('button'),next=D.createElement('button');
+    previous.textContent='上一页';next.textContent='下一页';
+    let page=0,limit=40;
+    const byFloor=timelineOrder(rows);let byDate;
+    const render=()=>{
+      if(identity()!==id||state.disposed)return;
+      const orderedRows=sort.value==='date'?(byDate||=timelineOrder(rows,true)):byFloor;
+      const filtered=orderedRows.filter(r=>(!chapter.value||r.chapter===chapter.value)&&(!star.checked||r.star)&&(filter.value==='all'||(filter.value==='current')===['当前','现在',''].includes(r.frame)));
+      const pages=Math.max(1,Math.ceil(filtered.length/limit));page=Math.min(page,pages-1);
+      list.replaceChildren();
+      for(const r of filtered.slice(page*limit,(page+1)*limit)){
+        const item=D.createElement('div');item.className='shiyi-history-item';
+        const label=D.createElement('strong');label.textContent='第 '+r.floor+' 楼 · '+r.when+(['当前','现在',''].includes(r.frame)?'':' · '+r.frame);
+        const content=D.createElement('p');content.textContent=(r.title||'剧情摘要')+'：'+String(r.content||'').slice(0,160);
+        const jumpButton=D.createElement('button');jumpButton.textContent='查看来源';
+        jumpButton.onclick=()=>{if(identity()!==id)return;const source=state.provenance('summary',r.sourceKey)?.sources[0];if(source&&state.jumpToSource(source))state.closeModal?.();};
+        item.append(label,content,jumpButton);list.append(item);
+      }
+      stats.textContent=filtered.length+' 条 · 第 '+(page+1)+' / '+pages+' 页'+(sort.value==='date'?' · 年份未知的记录保留楼层顺序':'');
+      previous.disabled=page===0;next.disabled=page+1>=pages;
+    };
+    sort.onchange=filter.onchange=chapter.onchange=star.onchange=()=>{page=0;render();};previous.onclick=()=>{page--;render();};next.onclick=()=>{page++;render();};
+    box.append(sort,filter,chapter,starLabel,stats,list,previous,next);render();
+    await modal('拾忆 · 剧情时间轴',box,[{label:'关闭',value:'close'}]);
   }
   async function editMemory(id,key){
     try{check(id);const r=numbered(records())[key];if(!r)return notice('摘要不存在');
@@ -1486,14 +1480,18 @@ export async function startMemory(shared) {
   state.recallPeople=()=> [...(archive().dossier||[]),...autoDossier()]
     .filter(r=>r.kind==='人物').map(r=>({id:r.id,title:r.title,sources:r.sources||[]}));
   state.timelineRows=async()=>{
-    const messages=getMessages();
-    const byFloor=new Map(messages.map(m=>[m.message_id,m]));
-    const view=readMemory(messages), meta=view.archive.meta||{};
+    const id=identity();if(!id)return [];
+    const messages=getMessageSource(),source=messages.source;
+    const byFloor=source?null:new Map(messages.map(m=>[m.message_id,m]));
+    const view=readMemory(messages), meta=view.archive.meta||{},year=storyYear();
+    check(id);
     return Object.entries(numbered(view.summaries())).filter(([,r])=>Number.isInteger(r.sourceMessage)).map(([key,r])=>{
-      const trace=view.rawTable(byFloor.get(r.sourceMessage));
+      const trace=view.rawTable(source?source.get(r.sourceMessage):byFloor.get(r.sourceMessage));
+      const explicit=typeof trace?.时间==='string'?trace.时间:'';
+      const when=explicit?(parseStoryDate(explicit,{baseYear:year})?.label||explicit):parseStoryTime(r.content,year)||(r.storyTime?'旧记录（待核对） · '+r.storyTime:'日期未识别');
       return {
-        floor:r.sourceMessage,title:r.title,content:r.content,
-        when:trace?.时间||r.storyTime||parseStoryTime(r.content)||'日期未识别',
+        floor:r.sourceMessage,title:r.title,content:r.content,when,
+        frame:typeof trace?.叙事时态==='string'?trace.叙事时态.trim():'',
         traceText:JSON.stringify(trace||{}),sourceHash:r.sourceHash||key.split(':')[1],sourceKey:key,
         chapter:meta[key]?.chapter||'',star:!!meta[key]?.star,
       };
