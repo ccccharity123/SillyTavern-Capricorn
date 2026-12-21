@@ -1,3 +1,4 @@
+import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.7';
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.6';
 import {chapterGroups} from './layers.js?v=4.8.0-rc.5';
 import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
@@ -19,17 +20,17 @@ import {createMessageCatalog} from './message-catalog.js';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js';
 import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.5';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.6';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.7';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,hybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.6';
+import {hybrid,hybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.7';
 import {createRetrieval} from './retrieval-client.js';
 import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.6';
 import {table,traces,fuzzy} from './traces.js';
 import { createDossier } from './dossier.js?v=4.8.0-rc.6';
-import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.4';
+import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.7';
 import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.2';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
@@ -190,6 +191,7 @@ export async function startMemory(shared) {
     const current=new Set(entities);
     options.causalRows=l.rows;
     options.causalEntities=l.entities.filter(row=>current.has(row));
+    options.conflictReviewed=a.conflictReviewed||[];
     const known=cfg.weaveMode==='archive'?[]:knowledgeForCharacter(l);
     if(known.length){
       entities.push(...known);
@@ -1155,6 +1157,64 @@ export async function startMemory(shared) {
         list.append(row);}}
     search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);container.append(search,filter,stats,audit,batch,batches,recover,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
   }
+  async function continuityReview(){
+    if(state.open)return;
+    const id=identity();if(!id)return;
+    const D=hostDocument,box=D.createElement('div'),stats=D.createElement('p'),list=D.createElement('div');
+    const label=D.createElement('label'),show=D.createElement('input');show.type='checkbox';label.append(show,' 显示已核对');
+    const refresh=D.createElement('button'),more=D.createElement('button');refresh.textContent='重新检测';more.textContent='加载更多';
+    let limit=30;
+    const readReport=()=>{
+      check(id);
+      const view=readMemory(),ledger=view.ledger(),active=new Set(view.activeDossiers());
+      return reviewContinuity(ledger.entities.filter(row=>active.has(row)),ledger.rows,view.archive.conflictReviewed);
+    };
+    const render=()=>{
+      if(identity()!==id||state.disposed)return;
+      const report=readReport(),rows=report.issues.filter(row=>show.checked||!row.reviewed);
+      stats.textContent='待核对 '+report.pending+' 项 · 共 '+report.total+' 项'+(report.total>200?'（仅显示优先的 200 项）':'')+'。提示不代表错误。标记已核对仅停止提醒，不修改原文或档案。';
+      list.replaceChildren();
+      const readCurrent=issue=>readReport().issues.find(row=>row.id===issue.id);
+      for(const issue of rows.slice(0,limit)){
+        const card=D.createElement('div');card.className='shiyi-history-item';
+        const title=D.createElement('strong');title.textContent=issue.title+' · '+issue.field+' · '+issue.kind;
+        card.append(title);
+        for(const point of [issue.first,issue.second].filter(Boolean)){
+          const item=D.createElement('p');item.textContent='第 '+point.floor+' 楼'+(point.when?' · '+point.when:'')+'：'+point.value;
+          const jumpButton=D.createElement('button');jumpButton.textContent='查看来源';
+          jumpButton.onclick=()=>{
+            try{
+              if(identity()!==id||!readCurrent(issue))return notice('记录已变更，请重新检测');
+              const source=readMemory().provenance('table',point.source)?.sources[0];
+              if(source&&jumpToSource(source))state.closeModal?.();
+            }catch(e){error(e);}
+          };
+          card.append(item,jumpButton);
+        }
+        const mark=D.createElement('button');mark.textContent=issue.reviewed?'恢复待核对':'标记已核对';
+        mark.onclick=async()=>{
+          mark.disabled=true;
+          try{
+            await serial(async()=>{
+              check(id);messageCatalog.invalidate();if(!readCurrent(issue))throw Error('记录已变更，请重新检测');
+              const data=vars().shiyi_v01||{},next=updateConflictReview(data.archiveUI?.conflictReviewed,issue.id,!issue.reviewed);
+              await saveVars({...data,archiveUI:{...data.archiveUI,conflictReviewed:next}});
+              check(id);
+              if(JSON.stringify(archive().conflictReviewed)!==JSON.stringify(next))throw Error('核对状态未能保存，请重试');
+              changed();
+            });
+            render();
+          }catch(e){error(e);mark.disabled=false;}
+        };
+        card.append(mark);list.append(card);
+      }
+      more.hidden=rows.length<=limit;
+    };
+    const reset=()=>{limit=30;render();};
+    show.onchange=reset;refresh.onclick=()=>{messageCatalog.invalidate();reset();};more.onclick=()=>{limit+=30;render();};
+    box.append(stats,label,refresh,list,more);render();
+    await modal('拾忆 · 记忆一致性核对',box,[{label:'关闭',value:'close'}]);
+  }
   async function settings(){
     if(state.open)return;
     const settingsChat=identity();const cfg=config();const el=hostDocument.createElement('div');
@@ -1402,7 +1462,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.3</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.4</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1417,6 +1477,7 @@ export async function startMemory(shared) {
     $('#shiyi-settings',state.root).onclick=()=>settings();
     const tableButton=hostDocument.createElement('button');tableButton.id='shiyi-table';tableButton.textContent='表格档案';$('#shiyi-settings',state.root).before(tableButton);tableButton.onclick=()=>showTables().catch(error);
     const dossierButton=hostDocument.createElement('button');dossierButton.id='shiyi-dossier';dossierButton.textContent='留痕档案';$('#shiyi-settings',state.root).before(dossierButton);dossierButton.onclick=()=>openDossier()?.catch(error);
+    const continuityButton=hostDocument.createElement('button');continuityButton.id='shiyi-continuity';continuityButton.textContent='记忆核对';$('#shiyi-settings',state.root).before(continuityButton);continuityButton.onclick=()=>continuityReview().catch(error);
     state.setCollapsed = setCollapsed;
     state.tableView = tableView;
     state.openDossier = openDossier;
@@ -1486,6 +1547,7 @@ export async function startMemory(shared) {
       '场景召回':({direct:'当前输入命中',expanded:'已用近期场景扩查',weak:'线索有限',none:'无有效查询'})[prepared?.recallStage]||'暂无',
       '未结伏笔':prepared?.threadCount??0,
       '剧情因果证据':prepared?.causalCount??0,
+      '本轮记忆核对提示':prepared?.conflictCount??0,
       '角色视角':prepared?.viewpoint?`${prepared.viewpoint} · ${prepared.viewpointCount} 条认知`:'公开认知',
       '检索':retrieval.info(),
       '宿主历史读取':`${messageCatalog.metrics().fullReads} 次全量 / ${messageCatalog.metrics().rangeReads} 次分段`,
