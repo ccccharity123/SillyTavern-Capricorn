@@ -2,7 +2,7 @@ import {latestStoryClock,deadlineHint} from './story-calendar.js';
 import {indexDossierLinks} from './dossier-links.js?v=4.8.0-rc.2';
 import { hasOwn } from './compat.js';
 import {fuzzy} from './traces.js';
-import {plotTypes,plotType,openAgenda,indexPlotLinks} from './plot-links.js';
+import {plotTypes,plotType,openAgenda,indexPlotLinks} from './plot-links.js?v=4.8.0-rc.6';
 import {threadStatus,threadStatusOptions} from './thread-status.js';
 import { appendMemoryProvenance } from './memory-provenance.js';
 import { icon } from './icons.js';
