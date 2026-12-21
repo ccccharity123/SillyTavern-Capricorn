@@ -1,4 +1,4 @@
-import {indexDossierLinks} from './dossier-links.js';
+import {indexDossierLinks} from './dossier-links.js?v=4.8.0-rc.2';
 import { hasOwn } from './compat.js';
 import {fuzzy} from './traces.js';
 import {threadStatus,threadStatusOptions} from './thread-status.js';
@@ -48,7 +48,7 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
    const rows = [...manualRows, ...ledger.entities.filter(row => !manualIds.has(row.id))];
 
    const isActive = row => (row.sources || []).length > 0 && (row.sources || []).every(key => hasOwn(ledger.rows, key) || hasOwn(summaries, key));
-   const links = indexDossierLinks(ledger.entities.filter(row => !manualIds.has(row.id)), isActive);
+   const links = indexDossierLinks(ledger.entities.filter(row => !manualIds.has(row.id)), isActive,{reciprocal:true});
    let limit = 40;
    function render(reset = true) {
     if (reset) limit = 40;
