@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildKnowledge,createKnowledgeAccumulator,buildTraces} from '../traces.js';
+import {knowledgeForCharacter} from '../weave.js';
+import {speakingCharacter,recallViewpoint} from '../viewpoint.js';
+import {indexDossierLinks} from '../dossier-links.js';
+const make=(floor,patch,frame='当前')=>({floor,value:{叙事时态:frame,认知:[{名称:'钥匙藏处',...patch}]}});
+const first=make(1,{客观事实:'钥匙藏在阁楼',公开:false,知情者:['甲'],人物认知:[{人物:'乙',主题:'钥匙藏处',看法:'钥匙在花园'}]});
+const second=make(2,{新增知情者:['丙'],认知变更:[{人物:'丁',看法:'钥匙在客厅'}]});
+test('delta grants one person access without removing prior knowers or beliefs',()=>{
+ const ledger={knowledge:buildKnowledge({a:first,b:second})};
+ assert.deepEqual(ledger.knowledge[0].knowers,['甲','丙']);
+ assert.equal(knowledgeForCharacter(ledger,'甲')[0].sourceKey,'a');
+ assert.equal(knowledgeForCharacter(ledger,'丙')[0].sourceKey,'b');
+ assert.equal(knowledgeForCharacter(ledger,'乙')[0].sourceKey,'a');
+ assert.equal(knowledgeForCharacter(ledger,'丁')[0].sourceKey,'b');
+ assert.deepEqual(knowledgeForCharacter(ledger),[]);
+ assert.deepEqual(knowledgeForCharacter(ledger,'戊'),[]);
+ assert.doesNotMatch(JSON.stringify(knowledgeForCharacter(ledger,'乙')),/阁楼|客厅/);
+ assert.doesNotMatch(JSON.stringify(knowledgeForCharacter(ledger,'丁')),/阁楼|花园|钥匙藏处/);
+});
+test('per-person revocation, explicit clearing and source replay',()=>{
+ const rows={a:first,b:second,c:make(3,{移除知情者:['丙'],认知变更:[{人物:'乙',看法:''}]})};
+ const acc=createKnowledgeAccumulator();
+ let knowledge=acc.build(rows);
+ assert.deepEqual(knowledge,buildKnowledge(rows));
+ assert.deepEqual(knowledgeForCharacter({knowledge},'丙'),[]);
+ assert.deepEqual(knowledgeForCharacter({knowledge},'乙'),[]);
+ delete rows.c;
+ knowledge=acc.update([['c',null]]);
+ assert.deepEqual(knowledge,buildKnowledge(rows));
+ assert.equal(knowledgeForCharacter({knowledge},'丙')[0].sourceKey,'b');
+ assert.equal(knowledgeForCharacter({knowledge},'乙')[0].sourceKey,'a');
+});
+test('legacy complete lists still replace, new facts revoke old factual access',()=>{
+ let knowledge=buildKnowledge({a:first,b:second,c:make(3,{知情者:['乙'],人物认知:[]})});
+ assert.deepEqual(knowledge[0].knowers,['乙']);
+ assert.deepEqual(knowledge[0].beliefs,[]);
+ knowledge=buildKnowledge({a:first,b:second,c:make(3,{客观事实:'钥匙已移到书房',新增知情者:['丁']})});
+ assert.deepEqual(knowledge[0].knowers,['丁']);
+ assert.deepEqual(knowledgeForCharacter({knowledge},'甲'),[]);
+ assert.doesNotMatch(JSON.stringify(knowledgeForCharacter({knowledge},'乙')),/书房/);
+});
+test('flashbacks do not grant present access, public projections exclude private beliefs',()=>{
+ const knowledge=buildKnowledge({a:first,b:make(2,{新增知情者:['丙']},'回忆'),c:make(3,{公开:true})});
+ assert.deepEqual(knowledge[0].knowers,['甲']);
+ assert.match(JSON.stringify(knowledgeForCharacter({knowledge})),/阁楼/);
+ assert.doesNotMatch(JSON.stringify(knowledgeForCharacter({knowledge})),/花园/);
+ const bad=buildTraces({a:{floor:1,value:{人物:[{姓名:'甲',认知变更:[{人物:'甲',看法:'私密'}]}]}}});
+ assert.deepEqual(bad,[]);
+});
+test('speaker confirmation rejects ambiguous group and stale card names',()=>{
+ const c={characterId:0,groupId:false,characters:[{name:'甲'}],name2:'甲'};
+ assert.equal(speakingCharacter(c),'甲');
+ assert.equal(speakingCharacter({...c,groupId:0}),'');
+ assert.equal(speakingCharacter({...c,name2:'乙'}),'');
+ assert.equal(speakingCharacter({...c,characterId:-1}),'');
+ const knowledge=buildKnowledge({a:first,b:second});
+ assert.match(recallViewpoint({knowledge},'甲','钥匙藏处',400).content,/阁楼/);
+ assert.doesNotMatch(recallViewpoint({knowledge},'甲','钥匙藏处',400).content,/花园|客厅/);
+});
+test('multi-person links preserve exact participant identity, only active public rows',()=>{
+ const a={id:'a',kind:'人物',title:'甲'},b={id:'b',kind:'人物',title:'乙'},c={id:'c',kind:'人物',title:'丙'};
+ const relation={id:'r',kind:'关系',title:'三人关系',fields:{人物:['甲','乙','丙','甲']}};
+ const hidden={id:'h',kind:'事件',title:'失效',fields:{人物:['甲']}};
+ const links=indexDossierLinks([a,b,c,relation,hidden],r=>r!==hidden,{reciprocal:true});
+ assert.deepEqual(links.get('r'),[a,b,c]);
+ assert.deepEqual(links.get('a'),[relation]);
+ const ambiguous=indexDossierLinks([a,{...a,id:'a2'},b,relation],()=>true,{reciprocal:true});
+ assert.equal(ambiguous.has('a'),false);
+ assert.deepEqual(ambiguous.get('r'),[b]);
+});
