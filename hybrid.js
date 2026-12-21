@@ -1,5 +1,5 @@
 import { hasOwn, lastItem } from './compat.js';
-import {chapters} from './layers.js';
+import {chapters} from './layers.js?v=4.8.0-rc.5';
 import {selectForeshadow} from './foreshadow.js?v=4.8.0-rc.1';
 import {threadStatus} from './thread-status.js';
 // Independent lexical retrieval: BM25 + entity matching + bounded conversational carryover.
@@ -130,10 +130,10 @@ export function buildDocs(rows, entities, opt = {}) {
   const recent = Object.entries(rows);
   if(recent.some((entry,i)=>i>0 && recent[i-1][1].sourceMessage < entry[1].sourceMessage)) recent.sort((a,b)=>b[1].sourceMessage-a[1].sourceMessage);
   opt.summaryCache?.prune(rows);
-  const docs = recent.map(([key, row], index) => ({
-    ...(opt.summaryCache?.get(key,row)||summaryProjection(key,row)),
-    pin: !!opt.meta?.[key]?.star, recent: index < 3,
-  }));
+  const docs = recent.map(([key,row],index)=>{
+    const doc=opt.summaryCache?.get(key,row)||summaryProjection(key,row),name=opt.meta?.[key]?.chapter;
+    return {...doc,search:name?name+' '+doc.search:doc.search,pin:!!opt.meta?.[key]?.star,recent:index<3};
+  });
   if (opt.mode !== 'archive') {
     const categories = opt.categories || [];
     const pins = new Set(opt.pins || []);
@@ -236,7 +236,7 @@ export function hybrid(rows, entities, query, opt = {}) {
   let content = '', filtered = 0, used = cost(header);
 
   function take(doc, cap) {
-    if (picked.has(doc.id) || rejected.has(doc.id)) return;
+    if (picked.has(doc.id) || rejected.has(doc.id) || doc.kind==='summary'&&chapterSources.has(doc.key)) return;
     const key = exactText(doc.line);
     const eventKey = summaryEventKey(doc);
     const body = exactText(doc.body);
@@ -280,19 +280,59 @@ export function hybrid(rows, entities, query, opt = {}) {
     take(anchor,Math.floor(space*.6));
   }
   const regular=candidates.filter(d=>d.kind!=='chapter');
-  for(const d of regular)take(d,Math.floor(space*shares[group(d)]));
-  // Reuse unused category allocations, preserving score order and the global ceiling.
+
+  // Reserve a modest part of the remaining budget for chapter evidence.
+  // Only sources actually represented by an excerpt count as covered.
+  const chapterCandidates=candidates.filter(d=>d.kind==='chapter');
+  const maxChapterBudget=chapterCandidates.length?Math.floor(space*.18):0;
+  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-maxChapterBudget/Math.max(1,space))));
+  let chapterSpent=0;
+  const queryTerms=[...new Set(tokenize(query))];
+  function chapterTake(d,cap){
+    if(picked.has(d.id)||cap<100)return;
+    const entries=[...new Set(d.sources||[])].filter(k=>hasOwn(rows,k)&&
+      !opt.meta?.[k]?.star&&k!==anchor?.key&&!picked.has('s:'+k)&&!chapterSources.has(k)&&
+      !seenEvents.has(summaryEventKey(summaryProjection(k,rows[k]))));
+    const ranked=entries.map(k=>{
+      const text=norm(rows[k].title+' '+rows[k].content);
+      return {k,hits:queryTerms.reduce((n,term)=>n+Number(text.includes(term)),0)};
+    }).sort((a,b)=>b.hits-a.hits||rows[a.k].sourceMessage-rows[b.k].sourceMessage);
+    const label='章节回顾（原文摘录）｜'+(d.chapterTitle||'历史阶段');
+    let available=Math.min(cap,budget-used)-cost('\n'+label), parts=[];
+    const localEvents=new Set();
+    for(const {k,hits} of ranked){
+      if(parts.length>=3||available<70)break;
+      if(parts.length&&!hits)continue;
+      const r=rows[k],projection=summaryProjection(k,r),event=summaryEventKey(projection),normalizedBody=exactText(projection.body);
+      if(event&&(seenEvents.has(event)||localEvents.has(event))||normalizedBody.length>20&&recentText.includes(normalizedBody))continue;
+      const prefix='楼层 '+r.sourceMessage+'｜'+r.title+'：';
+      const body=excerpt(String(r.content||''),query,Math.min(180,available-cost('\n'+prefix)));
+      if(!body)continue;
+      const line=prefix+body,extra=cost('\n'+line);
+      if(extra>available)continue;
+      parts.push({k,line,event:body===String(r.content||'')?event:null});available-=extra;
+      if(event)localEvents.add(event);
+    }
+    if(!parts.length)return;
+    parts.sort((a,b)=>rows[a.k].sourceMessage-rows[b.k].sourceMessage);
+    const line=label+'\n'+parts.map(p=>p.line).join('\n');
+    if(cost('\n'+line)>Math.min(cap,budget-used))return;
+    const before=used;
+    take({...d,line,sources:parts.map(p=>p.k),excerpted:true},Infinity);
+    if(picked.has(d.id)){
+      chapterSpent+=used-before;
+      for(const part of parts){chapterSources.add(part.k);if(part.event)seenEvents.add(part.event);}
+    }
+  }
+  for(const d of chapterCandidates){
+    if(chapterSpent>=maxChapterBudget)break;
+    chapterTake(d,maxChapterBudget-chapterSpent);
+  }
+  // Reuse unused allocations, without re-injecting chapter sources.
   for(const d of regular)take(d,Infinity);
-  for(const d of candidates.filter(d=>d.kind==='chapter')){
-    // Rebuild from uncovered authoritative rows, never parse formatted chapter text.
-    const keys=[...new Set(d.sources||[])].filter(k=>hasOwn(rows,k)&&!picked.has('s:'+k)&&!chapterSources.has(k)&&!seenEvents.has(summaryEventKey(summaryProjection(k,rows[k]))));
-    if(!keys.length){filtered++;continue;}
-    const partial=keys.length!==(d.sources||[]).length;
-    const line=partial?`章节补充（未重复注入的来源）：${keys.map(k=>{const r=rows[k];return `楼层 ${r.sourceMessage}｜${r.title}：${[...String(r.content||'')].slice(0,100).join('')}`;}).join('；')}`:d.line;
-    // Do not mark unseen chapter sources as covered when an excerpt would omit them.
-    if(cost('\n'+line)>budget-used)continue;
-    take({...d,line,sources:keys},Infinity);
-    if(picked.has(d.id))for(const k of keys)chapterSources.add(k);
+  for(const d of chapterCandidates){
+    if(chapterSpent>=maxChapterBudget)break;
+    chapterTake(d,maxChapterBudget-chapterSpent);
   }
   // Keep selected historical summaries in floor order, so recency ranking
   // cannot present a prior relationship state as a later event.
