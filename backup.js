@@ -84,6 +84,10 @@ function archiveData(input = {}) {
       requireValue(boolean(marked), '档案隐藏标记无效');
       return marked;
     }, '档案隐藏标记'),
+    conflictReviewed: list(input.conflictReviewed, value => {
+      requireValue(nonemptyText(value)&&value.length<=1024,'记忆核对标记无效');
+      return value;
+    },'记忆核对标记').slice(0,200),
     weavePins: list(input.weavePins, value => {
       requireValue(nonemptyText(value), '档案星标无效');
       return value;
@@ -261,6 +265,7 @@ export function mergeMemoryBackup(current, incoming) {
       dossier: appendMissing(oldArchive.dossier, newArchive.dossier.filter(row => !oldArchive.traceHidden?.[row.id]), row => row.id),
       traceHidden: { ...newArchive.traceHidden, ...oldArchive.traceHidden },
       weavePins: appendMissing(oldArchive.weavePins, newArchive.weavePins, value => value),
+      conflictReviewed: appendMissing(oldArchive.conflictReviewed,newArchive.conflictReviewed,value=>value).slice(0,200),
     },
   };
 }
