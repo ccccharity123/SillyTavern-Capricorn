@@ -1,5 +1,6 @@
 import { stripTheater } from './legacy-content.js';
 import { hasOwn, lastItem } from './compat.js';
+import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 import {explicitEventPhase,explicitMoment,phaseLabel} from './event-phase.js?v=4.8.0-rc.20';
 export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 export function fuzzy(text,q){const t=normalize(text);return String(q??'').trim().split(/\s+/).every(w=>{const n=normalize(w);if(!n||t.includes(n))return true;if(n.length<4)return false;let i=0;for(const c of t)if(c===n[i])i++;return i===n.length;});}
@@ -48,7 +49,7 @@ export function* traceContributions(key, { floor, value }) {
 }
 
 function newTrace() {
-  return { entry: null, order: null, sources: new Set(), history: [], relationshipTimeline: [], stateTimeline: [], phaseMoments:new Map(), restricted: false };
+  return { entry: null, order: null, sources: new Set(), history: [], relationshipTimeline: [], stateTimeline: [], phaseMoments:null, restricted: false };
 }
 
 function applyTrace(state, contribution) {
@@ -83,7 +84,7 @@ function applyTrace(state, contribution) {
     if (Object.keys(changes).length) state.relationshipTimeline.push({floor, source:key, frame, current, when, changes});
   }
   if (kind === '伏笔' || kind === '成长' || kind === '事件') {
-    const relevant=kind==='伏笔'?['状态','变化','原因','结果','后果','约定','期限','触发条件','关联事件','前因事件','后续事件','类型','阶段','目标']:
+    const relevant=kind==='伏笔'?['状态','变化','原因','结果','后果','约定','期限','触发条件','关联事件','前因事件','后续事件','类型','阶段','目标','所属线路','目标人物','阶段进展','最近行动']:
       kind==='成长'?['状态','变化','原因','结果','后果','阶段','目标','能力','动机','领悟','关联事件','前因事件','后续事件']:
       ['状态','事件阶段','变化','原因','结果','后果','触发条件','关联事件','前因事件','后续事件'];
     const changes=Object.fromEntries(fields.filter(([name,value])=>relevant.includes(name)&&
@@ -96,13 +97,25 @@ function applyTrace(state, contribution) {
     state.order = contribution;
   }
   const entry = state.entry;
+  if(kind==='伏笔'){
+    const oldType=string(entry.fields.类型),nextType=string(row.类型);
+    const stageTypes=new Set(['主线','支线','NPC目标','阶段目标']);
+    const typeChange=oldType&&nextType&&oldType!==nextType&&(stageTypes.has(oldType)||stageTypes.has(nextType));
+    const oldStage=string(entry.fields.阶段),nextStage=string(row.阶段);
+    const reopen=['resolved','closed'].includes(threadStatus(entry.fields.状态))&&threadStatus(row.状态)==='active';
+    if(typeChange)for(const field of ['阶段','目标','所属线路','目标人物','阶段进展','最近行动'])delete entry.fields[field];
+    if(typeChange||nextStage&&oldStage!==nextStage||reopen){
+      delete entry.fields.阶段进展;delete entry.fields.最近行动;
+    }
+  }
   if(assertedPhase){
     const moment=explicitMoment(when);
     const same=entry.eventPhaseMoment!=null&&moment!=null?entry.eventPhaseMoment===moment:entry.eventPhaseFloor===floor;
-    const priorMoment=moment!==null?state.phaseMoments.get(moment):null;
+    const priorMoment=moment!==null?state.phaseMoments?.get(moment):null;
     entry.eventPhaseConflict=!!(same&&(entry.eventPhaseConflict||entry.eventPhase&&entry.eventPhase!==assertedPhase)||
       priorMoment&&(priorMoment.conflict||priorMoment.phase!==assertedPhase));
     if(moment!==null){
+      state.phaseMoments??=new Map();
       state.phaseMoments.delete(moment);
       state.phaseMoments.set(moment,{phase:assertedPhase,conflict:entry.eventPhaseConflict});
       if(state.phaseMoments.size>64)state.phaseMoments.delete(state.phaseMoments.keys().next().value);
@@ -175,7 +188,7 @@ export function createTraceAccumulator() {
     state => ({
       ...state,
       entry: state.entry && { ...state.entry, fields: { ...state.entry.fields } },
-      sources: new Set(state.sources), phaseMoments:new Map(state.phaseMoments), history: state.history.slice(), relationshipTimeline: state.relationshipTimeline.slice(), stateTimeline: state.stateTimeline.slice(),
+      sources: new Set(state.sources), phaseMoments:state.phaseMoments?new Map(state.phaseMoments):null, history: state.history.slice(), relationshipTimeline: state.relationshipTimeline.slice(), stateTimeline: state.stateTimeline.slice(),
     }),
     applyTrace, renderTrace);
 }

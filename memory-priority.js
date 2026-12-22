@@ -1,5 +1,5 @@
 import {hasOwn} from './compat.js';
-import {threadStatus} from './thread-status.js';
+import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 
 // Importance is derived from explicit, surviving public trace evidence.
 // Unclassified summaries are never assumed to be unimportant facts.

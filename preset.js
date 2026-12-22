@@ -47,13 +47,14 @@ const plotGuidance='未完成约定、阶段目标、待办或悬念统一写入
 const causalGuidance='关系发生明确变化时，同样可填写“前因事件”或“后续事件”，引用已发生事件的准确名称。关系变化保留实际状态与原因，不把时间先后或推测当成因果；私密原因仍仅写入认知。';
 const castGuidance='多人剧情中，关系、事件、成长及伏笔的“人物”字段使用准确稳定姓名的字符串数组；仅列出明确参与该记录的人。字段一旦填写即为完整当前名单，空数组清除，未知省略。多人关系使用稳定的共同名称，不擅自拆成两两关系；NPC自身目标和进展分别记录。参与事件不等于知道其全部事实，私密知情范围仍由认知记录明确，不通过关系推断。';
 const worldGuidance='计划、筹备、进行中、取消与已发生事件必须区分。事件可填“事件阶段”（计划中、进行中、已发生、已取消、未确认），只有剧情明确发生才填写已发生；从计划转为已发生时重新填写实际参与者、结果与因果，不能把计划内容当成事实。角色所在地点、存活状态、物品持有者与关系状态仅记录明确变化；未知省略。';
+const stageGuidance='已明确存在的主线、支线与 NPC 独立目标可用“伏笔”记录，类型为“主线”“支线”“NPC目标”或“阶段目标”，使用稳定唯一名称，明确状态（进行中、暂停、已完成、已结束、未确认），可填“阶段”“目标”“阶段进展”“最近行动”；仅记录实际确认的行动和进展。NPC目标仅在公开且明确归属时填“目标人物”（准确姓名），已知归属线路时填“所属线路”（主线或支线准确名称，空数组解除归属）。不要因阶段或分支结束就结束故事，不预设结局，不擅自替角色推进或关闭其他目标。私密目标仅写入认知。';
 const originalTiers=entries.map(entry=>[entry.content,...variants[entry.tag]]);
 const withKnowledge=(original,tag)=>knowledgeGuidance[tag]?`${original}\n\n${knowledgeGuidance[tag]}`:original;
 export const tiers=entries.map((entry,index)=>originalTiers[index].map((original,level)=>{
   const guidance=narrativeGuidance[entry.tag];
   const baseline=withKnowledge(original,entry.tag);
   const previous=guidance?baseline+guidance:baseline;
-  const content=entry.tag==='table'?previous+'\n'+plotGuidance+'\n'+causalGuidance+'\n'+castGuidance+'\n'+worldGuidance:previous;
+  const content=entry.tag==='table'?previous+'\n'+plotGuidance+'\n'+causalGuidance+'\n'+castGuidance+'\n'+worldGuidance+'\n'+stageGuidance:previous;
   const tokens=Math.ceil([...content].reduce((total,char)=>total+(/[\u3400-\u9fff]/u.test(char)?1:0.35),0));
   return {...entry,content,level,tokens};
 }));
@@ -68,8 +69,9 @@ export const isBuiltInContent=(entry,content)=>{
   const index=entries.findIndex(candidate=>candidate.identifier===entry.identifier);
   return index>=0&&(originalTiers[index].some(original=>original===content||withKnowledge(original,entry.tag)===content||entry.tag==='table'&&isPreviousTable(original,content))||
     tiers[index].some(tier=>{
-      const previous=entry.tag==='table'?tier.content.slice(0,-('\n'+worldGuidance).length):tier.content;
-      return tier.content===content||previous===content||entry.tag==='table'&&(previous===content+'\n'+plotGuidance+'\n'+causalGuidance+'\n'+castGuidance||previous===content+'\n'+causalGuidance+'\n'+castGuidance||previous===content+'\n'+castGuidance);
+      const rc20=entry.tag==='table'?tier.content.slice(0,-('\n'+stageGuidance).length):tier.content;
+      const previous=entry.tag==='table'?rc20.slice(0,-('\n'+worldGuidance).length):rc20;
+      return tier.content===content||rc20===content||previous===content||entry.tag==='table'&&(previous===content+'\n'+plotGuidance+'\n'+causalGuidance+'\n'+castGuidance||previous===content+'\n'+causalGuidance+'\n'+castGuidance||previous===content+'\n'+castGuidance);
     }));
 };
 // Preserve unknown fields and support both grouped and flat native order lists.

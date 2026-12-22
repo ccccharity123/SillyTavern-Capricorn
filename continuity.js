@@ -1,4 +1,4 @@
-import {traceContributions,isRestricted} from './traces.js?v=4.8.0-rc.20';
+import {traceContributions,isRestricted} from './traces.js?v=4.8.0-rc.21';
 import {parseStoryDate,dateKey} from './story-calendar.js';
 import {explicitEventPhase,phaseLabel,eventMayBeCausal} from './event-phase.js?v=4.8.0-rc.20';
 import {hasOwn} from './compat.js';
@@ -9,6 +9,7 @@ const dynamic={
   关系:new Set(['状态','类型']),
   物品:new Set(['持有者','所有者','归属']),
   事件:new Set(['事件阶段']),
+  伏笔:new Set(['状态','类型','阶段','目标人物','所属线路']),
 };
 const norm=v=>String(v??'').normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ');
 const unknown=/^(?:未知|不详|未明确|未确认|待确认|不确定|暂无|无记录|[?？—-]+)$/u;

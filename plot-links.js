@@ -1,9 +1,9 @@
 import { hasOwn } from './compat.js';
-import {threadStatus} from './thread-status.js';
+import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 import {eventMayBeCausal} from './event-phase.js?v=4.8.0-rc.20';
 
 const name=value=>typeof value==='string'?value.trim().normalize('NFKC'):'';
-export const plotTypes=['伏笔','约定','阶段目标','未完成事项'];
+export const plotTypes=['伏笔','约定','阶段目标','未完成事项','主线','支线','NPC目标'];
 export function plotType(row){
   if(row?.kind!=='伏笔')return '';
   const value=name(row.fields?.类型||row.plotType);

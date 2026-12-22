@@ -1,6 +1,6 @@
 // Explicit public agenda continuity, independent of the model and real clock.
-import {plotType} from './plot-links.js?v=4.8.0-rc.20';
-import {threadStatus} from './thread-status.js';
+import {plotType} from './plot-links.js?v=4.8.0-rc.21';
+import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 import {latestStoryClock,deadlineHint} from './story-calendar.js?v=4.8.0-rc.18';
 import {castFocus} from './cast-network.js?v=4.8.0-rc.20';
 import {hasOwn} from './compat.js';
@@ -61,9 +61,9 @@ function evidence(row,sourceRows,clock){
   return {id:row.id,line,status,type,floor:current.floor,sources:[...sources]};
 }
 
-export function planAgendaRecall(entities,sourceRows,categories,query,{castNetwork,causalEvidence=[]}={}){
+export function planAgendaRecall(entities,sourceRows,categories,query,{castNetwork,causalEvidence=[],excludeIds=[]}={}){
   if(!sourceRows||!query||!categories?.includes('伏笔'))return [];
-  const text=norm(query),active=publicRows(entities,sourceRows),names=new Map();
+  const text=norm(query),active=publicRows(entities,sourceRows),names=new Map(),excluded=new Set(excludeIds);
   for(const row of active){const key=norm(row.title);names.set(key,names.has(key)?null:row);}
   const linked=new Set(causalEvidence.flatMap(edge=>[edge.fromId,edge.toId]));
   const kind=requestKind(text),focus=castNetwork?castFocus(castNetwork,query):null;
@@ -85,7 +85,7 @@ export function planAgendaRecall(entities,sourceRows,categories,query,{castNetwo
   const exact=new Set(chosen.map(hit=>hit.title).filter(title=>!['约定','伏笔','目标','事项','未完成事项'].includes(title)||text===title));
   // Exact named agenda, causal endpoints, or explicit pending-list request.
   for(const [title,row] of names){
-    if(!row)continue;
+    if(!row||excluded.has(row.id))continue;
     const direct=exact.has(title);
     const related=linked.has(row.id);
     const list=!!kind&&threadStatus(row.status)==='active'&&(kind==='*'||plotType(row)===kind)&&

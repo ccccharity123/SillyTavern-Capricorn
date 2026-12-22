@@ -1,8 +1,8 @@
 // Source-backed current-world facts for explicitly named public dossiers.
 // No inference from prose, aliases, plans or implicit chronology.
-import {traceContributions,isRestricted} from './traces.js?v=4.8.0-rc.20';
-import {auditContinuity} from './continuity.js?v=4.8.0-rc.20';
-import {causalSeeds} from './causal-recall.js?v=4.8.0-rc.20';
+import {traceContributions,isRestricted} from './traces.js?v=4.8.0-rc.21';
+import {auditContinuity} from './continuity.js?v=4.8.0-rc.21';
+import {causalSeeds} from './causal-recall.js?v=4.8.0-rc.21';
 import {explicitEventPhase,eventPhase,phaseLabel} from './event-phase.js?v=4.8.0-rc.20';
 import {hasOwn} from './compat.js';
 const fieldSets={

@@ -1,14 +1,15 @@
-import {planWorldState} from './world-state.js?v=4.8.0-rc.20';
+import {planPlotStage,isStaleStageQuery} from './plot-stage.js?v=4.8.0-rc.21';
+import {planWorldState} from './world-state.js?v=4.8.0-rc.21';
 import {eventPhase,phaseLabel} from './event-phase.js?v=4.8.0-rc.20';
 import {castSelection,castNames,castDirect,castLine} from './cast-network.js?v=4.8.0-rc.20';
-import {summaryImportance,priorityEnabled,priorityBonus} from './memory-priority.js?v=4.8.0-rc.20';
-import {relevantContinuity} from './continuity.js?v=4.8.0-rc.20';
-import {planCausalContinuity} from './causal-recall.js?v=4.8.0-rc.20';
-import {planAgendaRecall} from './agenda-recall.js?v=4.8.0-rc.20';
+import {summaryImportance,priorityEnabled,priorityBonus} from './memory-priority.js?v=4.8.0-rc.21';
+import {relevantContinuity} from './continuity.js?v=4.8.0-rc.21';
+import {planCausalContinuity} from './causal-recall.js?v=4.8.0-rc.21';
+import {planAgendaRecall} from './agenda-recall.js?v=4.8.0-rc.21';
 import { hasOwn, lastItem } from './compat.js';
 import {chapters} from './layers.js?v=4.8.0-rc.13';
-import {selectForeshadow} from './foreshadow.js?v=4.8.0-rc.1';
-import {threadStatus} from './thread-status.js';
+import {selectForeshadow} from './foreshadow.js?v=4.8.0-rc.21';
+import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 // Independent lexical retrieval: BM25 + entity matching + bounded conversational carryover.
 const encoder=new TextEncoder();
 export const cost=s=>Math.ceil(encoder.encode(s).length/2);
@@ -368,7 +369,7 @@ export function hybrid(rows, entities, query, opt = {}) {
   const maxChapterBudget=chapterCandidates.length?Math.floor(space*.18):0;
   const structured=opt.mode==='smart'||opt.mode==='deep';
   const causal=structured?planCausalContinuity(opt.causalEntities||[],opt.causalRows,opt.categories,query,opt.primaryQuery??query):{path:null,local:[]};
-  const causalEvidence=[],agendaEvidence=[],worldEvidence=[];
+  const causalEvidence=[],agendaEvidence=[],worldEvidence=[],plotStageEvidence=[];
   let causalPath=null;
   // A route is atomic: never label an incomplete sequence as a full path.
   const pathCap=causal.path?Math.floor(space*.30):0;
@@ -441,8 +442,20 @@ export function hybrid(rows, entities, query, opt = {}) {
     lines.push({kind:'causal',line:causalLine});
     for(const edge of causalEvidence)details.push({id:edge.id,reason:causalPath?.edgeIds.includes(edge.id)?'显式因果路径':'显式剧情因果',sources:[edge.source],group:'causal',excerpt:false});
   }
-  const agenda=structured?planAgendaRecall(opt.causalEntities||[],opt.causalRows,opt.categories,opt.primaryQuery??query,
-    {castNetwork:network,causalEvidence}):[];
+  const plotStages=structured?planPlotStage(opt.causalEntities||[],opt.causalRows,opt.categories,opt.primaryQuery??query):[];
+  let plotStageLine='剧情线路与阶段（明确公开记录；由人物与因果推进，不预定结局，不因一条线路结束而终止故事）';
+  for(const item of plotStages){
+    const next=plotStageLine+'\n'+item.line;
+    if(cost('\n'+next)>Math.min(Math.floor(space*.22),budget-used))continue;
+    plotStageLine=next;plotStageEvidence.push(item);
+  }
+  if(plotStageEvidence.length){
+    const size=cost('\n'+plotStageLine);used+=size;spent.plotStage=size;
+    lines.push({kind:'plot-stage',line:plotStageLine});
+    for(const item of plotStageEvidence)details.push({id:item.id,reason:'明确剧情阶段',sources:item.sources,group:'plot-stage',excerpt:false});
+  }
+  const agenda=structured&&!isStaleStageQuery(opt.primaryQuery??query)?planAgendaRecall(opt.causalEntities||[],opt.causalRows,opt.categories,opt.primaryQuery??query,
+    {castNetwork:network,causalEvidence,excludeIds:plotStageEvidence.map(item=>item.id)}):[];
   let agendaLine='剧情事项核对（当前公开记录；历史状态不等于现状，不自动兑现、失效或重开）';
   const agendaCap=agenda.length?Math.floor(space*.18):0;
   for(const item of agenda){
@@ -455,7 +468,7 @@ export function hybrid(rows, entities, query, opt = {}) {
     lines.push({kind:'agenda',line:agendaLine});
     for(const item of agendaEvidence)details.push({id:item.id,reason:'明确事项状态',sources:item.sources,group:'agenda',excerpt:false});
   }
-  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+(spent.causal||0)+(spent.agenda||0)+(spent.world||0)+(spent.conflict||0)+(spent.cast||0))/Math.max(1,space))));
+  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+(spent.causal||0)+(spent.agenda||0)+(spent.world||0)+(spent.plotStage||0)+(spent.conflict||0)+(spent.cast||0))/Math.max(1,space))));
   let chapterSpent=0;
   const queryTerms=[...new Set(tokenize(query))];
   function chapterTake(d,cap){
@@ -510,6 +523,6 @@ export function hybrid(rows, entities, query, opt = {}) {
   let next=0;
   if(lines.length)content=header+'\n'+lines.map(d=>d.kind==='summary'?chronological[next++].line:d.line).join('\n');
   summaries.sort((a,b)=>(rows[a]?.sourceMessage??0)-(rows[b]?.sourceMessage??0));
-  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalPath,agendaEvidence,agendaCount:agendaEvidence.length,worldEvidence,worldCount:worldEvidence.length,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,castCount:castEvidence.length,castAmbiguous:castWarning,
+  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalPath,agendaEvidence,agendaCount:agendaEvidence.length,worldEvidence,worldCount:worldEvidence.length,plotStageEvidence,plotStageCount:plotStageEvidence.length,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,castCount:castEvidence.length,castAmbiguous:castWarning,
     historyReferenceCount:summaries.filter(key=>references.has('s:'+key)).length,threadCount:[...threads.keys()].filter(id=>picked.has(id)).length};
 }

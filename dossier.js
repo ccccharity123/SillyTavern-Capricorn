@@ -1,9 +1,10 @@
+import {isPlotStage,plotStageOverview} from './plot-stage.js?v=4.8.0-rc.21';
 import {latestStoryClock,deadlineHint} from './story-calendar.js?v=4.8.0-rc.18';
 import {indexDossierLinks} from './dossier-links.js?v=4.8.0-rc.20';
 import { hasOwn } from './compat.js';
 import {fuzzy} from './traces.js';
-import {plotTypes,plotType,openAgenda,indexPlotLinks} from './plot-links.js?v=4.8.0-rc.20';
-import {threadStatus,threadStatusOptions} from './thread-status.js';
+import {plotTypes,plotType,openAgenda,indexPlotLinks} from './plot-links.js?v=4.8.0-rc.21';
+import {threadStatus,threadStatusOptions} from './thread-status.js?v=4.8.0-rc.21';
 import { appendMemoryProvenance } from './memory-provenance.js';
 import { icon } from './icons.js';
 
@@ -39,7 +40,7 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
    search.setAttribute('aria-label', search.placeholder);
    const filter = el('select', toolbar);
    filter.setAttribute('aria-label', '档案筛选');
-   for (const kind of ['全部', ...kinds, '待兑现伏笔', '未完成事项总览', '阶段目标', '未兑现约定', '暂停伏笔', '已结伏笔', '状态待核对', '来源失效']) el('option', filter, kind).value = kind;
+   for (const kind of ['全部', ...kinds, '待兑现伏笔', '未完成事项总览', '阶段目标', '未兑现约定', '暂停伏笔', '已结伏笔', '状态待核对', '主线', '支线', 'NPC目标', '已结束线路', '长期未更新', '线路状态待核对', '来源失效']) el('option', filter, kind).value = kind;
    const agendaStats=el('p',box);agendaStats.className='shiyi-muted';
    const list = el('div', box);
    list.className = 'shiyi-dossier-rows';
@@ -60,8 +61,9 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
    const plotLinks=indexPlotLinks(derived,isActive,key=>hasOwn(ledger.rows,key));
    const agenda=openAgenda(rows,row=>!(row.sources||[]).some(key=>!hasOwn(ledger.rows,key)&&!hasOwn(summaries,key)));
    const pendingIds=new Set(agenda.map(row=>row.id));
+   const stages=plotStageOverview(derived,ledger.rows);
    const clock=latestStoryClock(ledger.rows);
-   agendaStats.textContent='未完成 '+agenda.length+' 项 · 阶段目标 '+agenda.filter(row=>plotType(row)==='阶段目标').length+' · 约定 '+agenda.filter(row=>plotType(row)==='约定').length+(clock?' · 截至第 '+clock.floor+' 楼 '+clock.label:'');
+   agendaStats.textContent='未完成 '+agenda.length+' 项 · 阶段目标 '+agenda.filter(row=>plotType(row)==='阶段目标').length+' · 约定 '+agenda.filter(row=>plotType(row)==='约定').length+(clock?' · 截至第 '+clock.floor+' 楼 '+clock.label:'')+' · 长期未更新 '+stages.stale.size+' 项';
    let limit = 40;
    function render(reset = true) {
     if (reset) limit = 40;
@@ -76,7 +78,8 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
      const stage=threadStatus(row.status);
      const matchesStage=row.kind==='伏笔'&&({'待兑现伏笔':stage==='active','暂停伏笔':stage==='paused','已结伏笔':['resolved','closed'].includes(stage),'状态待核对':stage==='unknown'})[filter.value];
      const matchesAgenda=pendingIds.has(row.id)&&({'未完成事项总览':true,'阶段目标':plotType(row)==='阶段目标','未兑现约定':plotType(row)==='约定'})[filter.value];
-     if (filter.value !== '全部' && filter.value !== row.kind && !(filter.value === '来源失效' && stale) && !matchesStage && !matchesAgenda) continue;
+     const matchesPlot=({'主线':plotType(row)==='主线','支线':plotType(row)==='支线','NPC目标':plotType(row)==='NPC目标','已结束线路':['主线','支线'].includes(plotType(row))&&['closed','resolved'].includes(stages.verified.get(row.id)),'长期未更新':stages.stale.has(row.id),'线路状态待核对':isPlotStage(row)&&row.auto===true&&!stages.verified.has(row.id)})[filter.value];
+     if (filter.value !== '全部' && filter.value !== row.kind && !(filter.value === '来源失效' && stale) && !matchesStage && !matchesAgenda && !matchesPlot) continue;
      matched++;
      if (matched > limit) continue;
      const pinned = pins.includes(row.id);
@@ -99,6 +102,7 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
       statusTag.className = 'cap-dossier-status';
       statusTag.dataset.status = row.status;
      }
+     if(stages.stale.has(row.id)){const tag=el('span',meta,'长期未更新 · 待核对');tag.className='cap-dossier-tag';}
      if (stale) {
       const staleTag = el('span', meta, '来源失效');
       staleTag.className = 'cap-dossier-stale';

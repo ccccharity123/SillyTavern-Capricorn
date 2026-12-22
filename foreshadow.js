@@ -1,6 +1,6 @@
 import { normalize } from './traces.js';
 
-import {threadStatus} from './thread-status.js';
+import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 const labels = ['伏笔直中', '场景伏笔', '相关伏笔', '延续伏笔'];
 
 function names(value) {
