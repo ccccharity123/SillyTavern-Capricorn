@@ -1,21 +1,21 @@
 import {retainEcho,recallTurnKey} from './memory-lifecycle.js?v=4.8.0-rc.22';
-import {plotStageEvidenceActive} from './plot-stage.js?v=4.8.0-rc.22';
-import {worldEvidenceActive} from './world-state.js?v=4.8.0-rc.22';
-import {agendaEvidenceActive} from './agenda-recall.js?v=4.8.0-rc.21';
-import {locateHistory} from './history-recall.js?v=4.8.0-rc.17';
+import {plotStageEvidenceActive} from './plot-stage.js?v=4.8.1';
+import {worldEvidenceActive} from './world-state.js?v=4.8.1';
+import {agendaEvidenceActive} from './agenda-recall.js?v=4.8.1';
+import {locateHistory} from './history-recall.js?v=4.8.1';
 import {inspectMemoryHealth,checkpointHealth,storageHealth} from './memory-health.js?v=4.8.0-rc.16';
 import {createCheckpointThrottle} from './memory-checkpoints.js?v=4.8.0-rc.15';
 import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
 import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.20';
 import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.22';
-import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.22';
+import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.1';
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.21';
 import {chapterGroups} from './layers.js?v=4.8.0-rc.13';
-import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
+import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js?v=4.8.1';
 import { sameSources, createScanRetry, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
 import {createReviewCheckpoint,recoverReviewCheckpoints} from './review-checkpoint.js?v=4.8.0-rc.12';
 import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
-import { stripTheater } from './legacy-content.js';
+import { extractSummary, summaryTitle } from './legacy-content.js?v=4.8.1';
 import { hasOwn } from './compat.js';
 import { icon } from './icons.js';
 import { uiAlert, uiConfirm, uiPrompt, uiToast } from './ui-dialog.js';
@@ -26,24 +26,24 @@ import {createVectorLane} from './vector-lane.js';
 import {createMigration,embedBatch,vectorScope} from './migration.js';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js?v=4.8.0-rc.13';
-import {createMemoryData} from './memory-data.js?v=4.8.0-rc.22';
+import {createMemoryData} from './memory-data.js?v=4.8.1';
 import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.16';
 import {appendMemoryProvenance} from './memory-provenance.js';
-import {sceneQuery} from './scene.js?v=4.8.0-rc.17';
-import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.22';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.22';
+import {sceneQuery} from './scene.js?v=4.8.1';
+import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.1';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.1';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.22';
-import {createRetrieval} from './retrieval-client.js?v=4.8.0';
-import {unified} from './unified.js?v=4.8.0-rc.22';
-import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.0-rc.22';
-import {table,traces,fuzzy} from './traces.js';
-import { createDossier } from './dossier.js?v=4.8.0-rc.22';
+import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.1';
+import {createRetrieval} from './retrieval-client.js?v=4.8.1';
+import {unified} from './unified.js?v=4.8.1';
+import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.1';
+import {table,traces,fuzzy} from './traces.js?v=4.8.1';
+import { createDossier } from './dossier.js?v=4.8.1';
 import { memoryBackupSnapshot, restoreMemoryBackup, undoMemoryRestore } from './backup.js?v=4.8.0-rc.14';
 import {createMemoryRestoreJournal,suppressUndoneProjection} from './memory-restore-journal.js?v=4.8.0-rc.14';
-import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.0-rc.22';
+import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.1';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
 const missingWorldbook = error => /未能找到世界书|找不到世界书|世界书不存在|worldbook[^\\n]{0,80}(?:not found|does not exist)|(?:not found|does not exist)[^\\n]{0,80}worldbook/i.test(String(error?.message ?? error));
@@ -361,7 +361,7 @@ export async function startMemory(shared) {
     return swipe?messages.filter(message=>message.message_id!==excludeFloor):messages;
   }
   function getMessages(){return messageCatalog.snapshot().messages();}
-  function extract(str,{start,end}=config()){str=stripTheater(str);let best=null,pos=-1;for(const [a,b] of [[start,end],['<summary>','</summary>'],['<摩羯纪要>','</摩羯纪要>']]){if(!a||!b)continue;const i=str.lastIndexOf(a),j=str.indexOf(b,i+a.length);if(i>=0&&j>=0&&i>pos){pos=i;best=str.slice(i+a.length,j).trim();}}return best;}
+  function extract(str,cfg=config()){return extractSummary(str,cfg);}
   // 剧情日期解析：支持年月日、月日、中文上午/中午/下午、起止范围和跨日。
   // 缺少年份时仅使用用户在设置中确认的剧情年份，不以现实年份填充。
   function storyYear(){const y=Number(config().storyYear||0);return y>=1000&&y<=9999?y:null;}
@@ -650,7 +650,7 @@ export async function startMemory(shared) {
       const wrap=hostDocument.createElement('div');
       wrap.innerHTML=`<p class="shiyi-muted">来源：第 ${candidate.id} 楼 · 注入前请核对正史</p><label>记忆标题<input id="shiyi-title" maxlength="40" value="剧情摘要 ${n}"></label><label>记忆内容<textarea id="shiyi-content" rows="10"></textarea></label>`;
       const titleInput=$('#shiyi-title',wrap),contentInput=$('#shiyi-content',wrap);
-      titleInput.value=candidate.draftTitle??(candidate.content.match(/^\s*标题[：:]\s*([^\n]+)/m)?.[1]?.trim().slice(0,40)||`剧情摘要 ${n}`);
+      titleInput.value=candidate.draftTitle??(summaryTitle(candidate.content)||`剧情摘要 ${n}`);
       contentInput.value=candidate.draftContent??candidate.content;
       let timer, warned=false;
       const flush=()=>{
@@ -976,7 +976,7 @@ export async function startMemory(shared) {
       const row=hostDocument.createElement('section');row.className='shiyi-history-item';
       row.innerHTML=`<label class="shiyi-history-head"><input type="checkbox" class="shiyi-h-check" checked> 第 ${c.id} 楼 ${blocked(c.key)?'· 已删除/拒绝':'· 未导入'}</label><label>标题<input class="shiyi-h-title" maxlength="40"></label><label>摘要<textarea class="shiyi-h-text" rows="4"></textarea></label>`;
       $('.shiyi-h-check',row).checked=!blocked(c.key);
-      $('.shiyi-h-title',row).value=c.content.match(/^\s*标题[：:]\s*([^\n]+)/m)?.[1]?.trim().slice(0,40)||`剧情摘要 ${i+1}`;
+      $('.shiyi-h-title',row).value=summaryTitle(c.content)||`剧情摘要 ${i+1}`;
       $('.shiyi-h-text',row).value=c.content;
       list.append(row);
     });
@@ -1840,7 +1840,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.10</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.11</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};

@@ -1,5 +1,5 @@
 import { lastItem } from './compat.js';
-import { lexicalTokens } from './hybrid.js';
+import { lexicalTokens } from './hybrid.js?v=4.8.1';
 
 export const RETRIEVAL_BLOCK_DOCS = 128;
 export const RETRIEVAL_BLOCK_CHARS = 65536;

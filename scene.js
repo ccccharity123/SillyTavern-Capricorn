@@ -1,9 +1,9 @@
 import { withoutDirectorNotes } from './context-clean.js';
-import { stripTheater } from './legacy-content.js';
+import { stripTheater } from './legacy-content.js?v=4.8.1';
 import { lastItem } from './compat.js';
 // Use a bounded slice of visible story text. Scene hints never become archive facts.
 const clean = (value, isUser) => stripTheater(isUser ? value : withoutDirectorNotes(String(value ?? '')))
-  .replace(/<(summary|table|bgm|摩羯纪要|摩羯留痕)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, '')
+  .replace(/<(summary|table|bgm|摩羯纪要|摩羯留痕|状态栏|题材|thinking|think|analysis|reasoning|额外思考)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, '')
   .trim();
 const normalize = text => text.normalize('NFKC').toLowerCase();
 const tail = (text, length) => Array.from(text).slice(-length).join('');

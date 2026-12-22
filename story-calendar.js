@@ -1,3 +1,4 @@
+import {legacySummaryTime} from './legacy-content.js?v=4.8.1';
 // Gregorian calendar parsing for explicit fictional dates only.
 // Date.UTC is used for validation and weekday calculation, never today's date.
 const digits='零一二三四五六七八九';
@@ -49,10 +50,11 @@ function readPart(text,baseYear){
 }
 export function parseStoryDate(value,{baseYear=null,summary=false}={}){
   const original=String(value??'').trim();
+  const legacy=summary?legacySummaryTime(original):null;
   if(!original)return null;
   // Prefer an explicitly labelled time field, even if it follows a title.
   const labelled=original.match(/(?:^|\n)\s*(?:剧情时间|当前时间|时间|日期)\s*[：:]\s*([^\n|｜]+)/u);
-  let text=normalized(labelled?labelled[1]:original.split('\n')[0]).replace(/^年份待确认[｜|]\s*/u,'');
+  let text=normalized(legacy??(labelled?labelled[1]:original.split('\n')[0])).replace(/^年份待确认[｜|]\s*/u,'');
   // A summary may start with a date, but never search arbitrary prose for one.
   const start=readPart(text,baseYear);
   if(!start)return null;
@@ -74,12 +76,12 @@ export function parseStoryDate(value,{baseYear=null,summary=false}={}){
       else uncertainEnd=tail;
     }
   }
-  return {start,end,uncertainEnd,label:format(start)+(end?' — '+format(end):uncertainEnd?' — '+uncertainEnd:''),labelled:!!labelled,summary};
+  return {start,end,uncertainEnd,label:format(start)+(end?' — '+format(end):uncertainEnd?' — '+uncertainEnd:''),labelled:!!(labelled||legacy),summary};
 }
 export function storyTimeLabel(value,baseYear=null){
   const parsed=parseStoryDate(value,{baseYear,summary:true});
   if(parsed)return parsed.label;
-  return String(value??'').match(/(?:^|\n)\s*(?:剧情时间|当前时间|时间|日期)\s*[：:]\s*([^\n|｜]+)/u)?.[1]?.trim()||null;
+  return legacySummaryTime(value)||String(value??'').match(/(?:^|\n)\s*(?:剧情时间|当前时间|时间|日期)\s*[：:]\s*([^\n|｜]+)/u)?.[1]?.trim()||null;
 }
 export function dateKey(part){
   return part?.year?part.year*10000+part.month*100+part.day:null;

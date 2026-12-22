@@ -1,4 +1,4 @@
-import { stripTheater } from './legacy-content.js';
+import { stripTheater } from './legacy-content.js?v=4.8.1';
 import { createPlaybackCheckpoint } from './music-checkpoint.js';
 import { createBgmIndex } from './bgm-index.js';
 import { commitMusicBackup, undoMusicImport } from './backup.js?v=4.7.0-rc.2';

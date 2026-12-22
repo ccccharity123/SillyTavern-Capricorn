@@ -1,4 +1,5 @@
-import {parseStoryDate,dateKey} from './story-calendar.js';
+import {legacySummaryTime} from './legacy-content.js?v=4.8.1';
+import {parseStoryDate,dateKey} from './story-calendar.js?v=4.8.1';
 
 // Explicit locators only, from the latest user message. Never infer a year
 // from the current device clock or from assistant-written scene context.
@@ -37,8 +38,8 @@ export function locateHistory(rows,query,{limit=4}={}){
   for(const [key,row] of Object.entries(rows||{})){
     if(!row||typeof row.content!=='string'||!row.content.trim())continue;
     record(floors.get(row.sourceMessage),key,row);
-    if(!dates.size||typeof row.storyTime!=='string')continue;
-    const parsed=parseStoryDate(row.storyTime);
+    if(!dates.size)continue;
+    const parsed=parseStoryDate(row.storyTime||legacySummaryTime(row.content));
     for(const date of new Set([dateKey(parsed?.start),dateKey(parsed?.end)].filter(v=>v!==null)))
       record(dates.get(date),key,row);
   }

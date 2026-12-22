@@ -1,4 +1,4 @@
-import { stripTheater } from './legacy-content.js';
+import { stripTheater } from './legacy-content.js?v=4.8.1';
 import { hasOwn, lastItem } from './compat.js';
 import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 import {explicitEventPhase,explicitMoment,phaseLabel} from './event-phase.js?v=4.8.0-rc.20';

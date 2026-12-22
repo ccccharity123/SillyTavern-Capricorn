@@ -1,6 +1,6 @@
 import { icon } from './icons.js';
 import { popover } from './ui-popover.js';
-import { fuzzy } from './traces.js';
+import { fuzzy } from './traces.js?v=4.8.1';
 import { viewport } from './viewport.js';
 import { attachSegmentSlider, prefersReducedMotion } from './ui-motion.js';
 import { uiToast } from './ui-dialog.js';
