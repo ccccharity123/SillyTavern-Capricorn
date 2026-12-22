@@ -167,7 +167,7 @@ function* knowledgeContributions(key, { floor, value }) {
 function newKnowledge({ id, floor, index }) {
   return {
     id: `knowledge:${floor}:${index}`, title: id, fact: '', public: false, knowers: [], beliefs: [], sources: [],
-    publicDisclosureSource: null, knowersSource: null, beliefsSource: null,
+    factSource: null, publicDisclosureSource: null, knowersSource: null, beliefsSource: null,
     knowerSources: {}, beliefSources: {},
   };
 }
@@ -179,6 +179,7 @@ function applyKnowledge(topic, { key, floor, patch }) {
     const fact = string(patch.客观事实);
     if (topic.fact !== fact) {
       topic.fact = fact;
+      topic.factSource = fact ? key : null;
       topic.public = false;
       topic.knowers = [];
       topic.publicDisclosureSource = null;
@@ -219,7 +220,9 @@ function applyKnowledge(topic, { key, floor, patch }) {
       if(!view){beliefs.delete(character);sources.delete(character);continue;}
       const previous=beliefs.get(character);
       const topicName=hasOwn(belief,'主题')?string(belief.主题):previous?.topic||'';
-      beliefs.set(character,{character,view,topic:topicName});
+      const nature = ['看法','猜测','传闻','误解','谎言','证词'].includes(belief.认知性质)
+        ? belief.认知性质 : previous?.view===view && previous?.topic===topicName ? previous.nature || '看法' : '看法';
+      beliefs.set(character,{character,view,topic:topicName,nature});
       sources.set(character,key);
     }
     topic.beliefs=[...beliefs.values()];
@@ -233,7 +236,7 @@ function applyKnowledge(topic, { key, floor, patch }) {
 export function buildKnowledge(rows) {
   const topics = new Map();
   const keys = Object.keys(rows).filter(key => Array.isArray(rows[key].value.认知));
-  for (const key of keys.sort((a, b) => rows[a].floor - rows[b].floor)) {
+  for (const key of keys.sort((a, b) => rows[a].floor - rows[b].floor || (a<b?-1:a>b?1:0))) {
     for (const contribution of knowledgeContributions(key, rows[key])) {
       const { id } = contribution;
       if (!topics.has(id)) topics.set(id, newKnowledge(contribution));

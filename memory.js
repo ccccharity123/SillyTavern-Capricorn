@@ -23,24 +23,24 @@ import {createVectorLane} from './vector-lane.js';
 import {createMigration,embedBatch,vectorScope} from './migration.js';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js?v=4.8.0-rc.13';
-import {createMemoryData} from './memory-data.js?v=4.8.0-rc.13';
+import {createMemoryData} from './memory-data.js?v=4.8.0-rc.19';
 import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.16';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js?v=4.8.0-rc.17';
-import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.18';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.18';
+import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.19';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.19';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.18';
+import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.19';
 import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.16';
 import {unified} from './unified.js';
-import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
+import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.0-rc.19';
 import {table,traces,fuzzy} from './traces.js';
 import { createDossier } from './dossier.js?v=4.8.0-rc.18';
 import { memoryBackupSnapshot, restoreMemoryBackup, undoMemoryRestore } from './backup.js?v=4.8.0-rc.14';
 import {createMemoryRestoreJournal,suppressUndoneProjection} from './memory-restore-journal.js?v=4.8.0-rc.14';
-import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.10';
+import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.0-rc.19';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
 const missingWorldbook = error => /未能找到世界书|找不到世界书|世界书不存在|worldbook[^\\n]{0,80}(?:not found|does not exist)|(?:not found|does not exist)[^\\n]{0,80}worldbook/i.test(String(error?.message ?? error));
@@ -164,16 +164,19 @@ export async function startMemory(shared) {
   const promptKey='capricorn_weave';
   const viewpoints=new Map();
   function activeViewpoint(id,type){
-    const speaker=speakingCharacter(context(),type);
-    return speaker&&viewpoints.get(id)===speaker?speaker:'';
+    if(!id||identity()!==id)return '';
+    const speaker=speakerIdentity(context(),type);
+    return speaker&&viewpoints.get(id)?.key===speaker.key?speaker.name:'';
   }
   function setViewpoint(id,name){
     check(id);
     if(typeof name!=='string')throw Error('请提供准确角色名');
     const expected=viewpointName(name);
     if(name.trim()&&(!expected||expected!==speakingCharacter(context())))throw Error('角色视角仅支持角色名匹配的当前单聊');
-    if((viewpoints.get(id)||'')===expected)return;
-    if(expected)viewpoints.set(id,expected);else viewpoints.delete(id);
+    const speaker=expected?speakerIdentity(context()):null;
+    if(expected&&!speaker)throw Error('无法确认当前角色卡');
+    if(viewpoints.get(id)?.key===speaker?.key)return;
+    if(speaker)viewpoints.set(id,speaker);else viewpoints.delete(id);
     if(state.weaveResultScope===id&&state.weaveResult?.viewpoint)state.weaveResult=null;
     if(generation)invalidateGeneration();
   }
@@ -227,11 +230,6 @@ export async function startMemory(shared) {
         castMemo=revision===null?undefined:{revision,network:options.castNetwork};
       }
     }else {importanceMemo=undefined;castMemo=undefined;}
-    const known=cfg.weaveMode==='archive'?[]:knowledgeForCharacter(l);
-    if(known.length){
-      entities.push(...known);
-      options.categories=[...options.categories,'认知'];
-    }
     if(Object.keys(rows).length+entities.length>=shardThreshold||view.summaryStats().estimate>=1024*1024){
       return {l,entities,visible,options,corpus:createDocumentCorpus(rows,entities,options)};
     }
@@ -279,36 +277,27 @@ export async function startMemory(shared) {
     const budgetPlan=planHybridBudget(budget,query,options.adaptive,{...recall,historyLocation:location,mode:cfg.weaveMode,cue:scene.cue});
     const limit=budgetPlan.budget;
     const requestedActor=cfg.weaveMode==='archive'?'':activeViewpoint(scope,type);
-    const actor=options.castNetwork?.canonical.get(requestedActor.normalize('NFKC').toLowerCase())===null?'':requestedActor;
+    const actor=unambiguousViewpoint(l,requestedActor);
+    const enabled=cfg.weaveMode!=='archive';
     const perspective=recallViewpoint(l,actor,query,Math.min(360,Math.floor(limit*.25)));
+    const publicKnowledge=recallPublicKnowledge(l,query,enabled?Math.min(480,Math.floor(limit*.15)):0);
     const roleCost=perspective.content?cost('\n\n'+perspective.content):0;
+    const publicCost=publicKnowledge.content?cost('\n\n'+publicKnowledge.content):0;
     const result=hybrid(rows,entities,query,{
-      ...options, budget:limit-roleCost, adaptive:false,
+      ...options, budget:Math.max(0,limit-roleCost-publicCost), adaptive:false,
       docs:candidates, scores, sceneHints:scene.hints, recallAnchor:recall.anchor, historyReferences:location.ids, historyLocation:location, primaryQuery:scene.primary, castQuery:scene.castQuery, lexicalStore,
       echo, advance:!sameScope||state.echoTurn!==visible,
       vectorRank:cfg.vectorEnabled&&vectorHealth.ready({...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})?(ranked,query)=>vector.rank(ranked,query,{...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''},scope):null,
     });
-    const publicIds = new Set(result.selected.filter(id => id.startsWith('knowledge:')));
-    const viewpointIds = new Set(perspective.selected);
-    const knowledgeSources = [];
-    if (publicIds.size || viewpointIds.size) {
-      const candidates = { knowledge: l.knowledge.filter(row => publicIds.has(row.id) || viewpointIds.has(row.id)) };
-      for (const row of knowledgeForCharacter(candidates)) {
-        if (publicIds.has(row.id) && row.sourceKey) knowledgeSources.push([row.id, row.sourceKey]);
-      }
-      if (viewpointIds.size) {
-        for (const row of knowledgeForCharacter(candidates, actor)) {
-          if (viewpointIds.has(row.id) && row.sourceKey) knowledgeSources.push([row.id, row.sourceKey]);
-        }
-      }
-    }
-    const content=[result.content,perspective.content].filter(Boolean).join('\n\n');
+    const knowledgeEvidence=[...publicKnowledge.evidence,...perspective.evidence];
+    const content=[result.content,publicKnowledge.content,perspective.content].filter(Boolean).join('\n\n');
     return {
-      ...result, estimate:cost(content), budget:limit, budgetReason:budgetPlan.reason, budgetCeiling:budgetPlan.ceiling, recallStage:recall.stage, recallConfidence:recall.confidence, historyLocation:location, knowledgeSources,
+      ...result, estimate:cost(content), budget:limit, budgetReason:budgetPlan.reason, budgetCeiling:budgetPlan.ceiling, recallStage:recall.stage, recallConfidence:recall.confidence, historyLocation:location, knowledgeEvidence,
       content,
-      selected:[...new Set([...result.selected,...perspective.selected])],
+      selected:[...new Set([...result.selected,...publicKnowledge.selected,...perspective.selected])],
       viewpoint:perspective.content?actor:'',
-      viewpointCount:perspective.selected.length,
+      viewpointCount:perspective.evidence.length,
+      publicKnowledgeCount:publicKnowledge.evidence.length,
     };
   }
   function archivePatch(patch){
@@ -1530,32 +1519,34 @@ export async function startMemory(shared) {
   async function settings(){
     if(state.open)return;
     const settingsChat=identity();const cfg=config();const el=hostDocument.createElement('div');
-    const resultForChat=state.weaveResultScope===settingsChat?state.weaveResult:null;
+    const recentResult=state.weaveResultScope===settingsChat?state.weaveResult:null;
+    const knowledgeStillActive=result=>{
+      if(!result?.knowledgeEvidence?.length)return true;
+      const l=readMemory().ledger();
+      return result.knowledgeEvidence.every(item=>
+        (!item.viewer||unambiguousViewpoint(l,activeViewpoint(settingsChat))===item.viewer)&&knowledgeEvidenceActive(l,item));
+    };
+    const resultForChat=knowledgeStillActive(recentResult)?recentResult:null;
     el.innerHTML='<label>摘要开始标签<input id="shiyi-start"></label><label>摘要结束标签<input id="shiyi-end"></label><label>剧情年份（可选，例：2026；用于补全摘要缺失的年份及星期）<input id="shiyi-year" inputmode="numeric" maxlength="4" placeholder="不确定请留空"></label><p class="shiyi-muted">第一版只支持起止标签。默认不自动隐藏旧正文；手动归档需再次确认。</p>';
     $('#shiyi-start',el).value=cfg.start;$('#shiyi-end',el).value=cfg.end;$('#shiyi-year',el).value=cfg.storyYear||'';
-    const w=hostDocument.createElement('div');w.innerHTML='<label>档案记忆模式<select id="weave-mode"><option value="archive">仅归档</option><option value="compact">精简记忆</option><option value="smart">智能记忆</option><option value="deep">深度记忆</option></select></label><label>记忆运行模式<select id="summary-mode"><option value="auto">智能自动（推荐）</option><option value="local">本地超长记忆</option><option value="enhanced">增强超长记忆</option><option value="legacy">简约模式 · 古法总结</option></select></label><label>检索引擎<select id="weave-engine"><option value="hybrid">凝忆 · BM25 + 实体 + 余温</option><option value="classic">原版检索</option></select></label><label>记忆注入预算（估算 Token）<input id="weave-budget" type="number" min="200" max="12000"></label><label><input id="weave-adaptive" type="checkbox"> 自适应预算（凝忆模式，上限为上述预算）</label><p>当前召回：'+(resultForChat?.selected?.length||0)+' 条；估算 '+(resultForChat?.estimate||0)+' Tokens。动态模式包含摘要与档案；旧版模式仅限制档案。摘要召回：'+(resultForChat?.summaries?.length||0)+' 条；显式剧情因果：'+(resultForChat?.causalCount||0)+' 条。</p>';el.append(w);const auto=hostDocument.createElement('label');auto.innerHTML='<input type="checkbox" id="auto-hide"> 自动隐藏已确认的旧 AI 正文（实验；默认关闭）';w.append(auto);const ve=hostDocument.createElement('div');ve.innerHTML='<label><input id="vector-enabled" type="checkbox"> 可选向量检索（剧情将发送到指定服务）</label><label><input id="vector-migration" type="checkbox"> 后台补全历史摘要向量（可能产生 API 费用，默认关闭）</label><label>完整 Embedding URL<input id="vector-url" type="url"></label><label>模型<input id="vector-model"></label><label>API Key（仅本次浏览器会话）<input id="vector-key" type="password"></label>';w.append(ve);const guide=hostDocument.createElement('details');guide.innerHTML='<summary>免费向量 API 获取指南</summary><p>硅基流动提供免费模型的情况以官方价格页为准。启用后剧情文本将发送至服务商。</p><p><a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener noreferrer">获取 API Key</a> · <a href="https://siliconflow.cn/pricing" target="_blank" rel="noopener noreferrer">模型价格</a> · <a href="https://siliconflow.readme.io/reference/createembedding" target="_blank" rel="noopener noreferrer">接口文档</a></p><p>注册、创建密钥、复制到上方，保存设置。</p>';const fill=hostDocument.createElement('button');fill.type='button';fill.textContent='填入硅基流动 BGE-M3 配置';fill.onclick=()=>{$('#vector-url',el).value='https://api.siliconflow.cn/v1/embeddings';$('#vector-model',el).value='BAAI/bge-m3';};guide.append(fill);w.append(guide);const layer=hostDocument.createElement('label');layer.innerHTML='<input type="checkbox" id="memory-layers"> 章节索引与关联召回（实验，保留原始摘要）';w.append(layer);$('#memory-layers',el).checked=cfg.layers;$('#vector-enabled',el).checked=cfg.vectorEnabled;$('#vector-migration',el).checked=cfg.vectorMigration;$('#vector-url',el).value=cfg.vectorUrl;$('#vector-model',el).value=cfg.vectorModel;$('#vector-key',el).value=sessionStorage.getItem('capricorn-vector-key')||'';const vs=hostDocument.createElement('p');vs.textContent=vectorHealth.info({...config(),vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})+"；"+migration.info()+"；向量通道："+(vectorLane.busy()?"忙碌":"空闲")+"；"+vector.info()+"；"+retrieval.info();w.append(vs);$('#auto-hide',el).checked=cfg.autoHide;$('#weave-engine',el).value=cfg.engine;$('#weave-adaptive',el).checked=cfg.adaptive;const inspect=hostDocument.createElement('details');const caption=hostDocument.createElement('summary');caption.textContent='查看最近一次准备注入的记忆与召回原因';const pre=hostDocument.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent='召回阶段：'+(resultForChat?.recallStage||'—')+'；证据等级：'+({strong:'较强',limited:'有限',weak:'较弱',none:'无'}[resultForChat?.recallConfidence]||'—')+'\n'+(resultForChat?.details||[]).map(x=>x.id+'：'+x.reason+(x.group?' ['+x.group+']':'')+(x.importance?' · '+({high:'重点',significant:'结构化线索',normal:'常规',low:'简略'}[x.importance]||x.importance):'')+(x.priorityReasons?.length?'（'+x.priorityReasons.join('、')+'）':'')+(x.compressed?' · 分级摘录':'')).join('\n')+'\n\n'+(resultForChat?.content||'暂无');inspect.append(caption,pre);w.append(inspect);$('#summary-mode',el).value=cfg.summaryMode==='unified'?(cfg.vectorEnabled?'enhanced':'local'):cfg.summaryMode;$('#weave-mode',el).value=cfg.weaveMode;$('#weave-budget',el).value=cfg.weaveBudget;const kindsWrap=hostDocument.createElement('div');kindsWrap.className='shiyi-kind-section';const kindsTitle=hostDocument.createElement('div');kindsTitle.className='shiyi-kind-title';kindsTitle.textContent='档案召回类别';const kindsGrid=hostDocument.createElement('div');kindsGrid.className='shiyi-kind-grid';for(const k of kinds){const label=hostDocument.createElement('label');label.className='shiyi-kind-chip';const c=hostDocument.createElement('input');c.type='checkbox';c.value=k;c.checked=cfg.weaveKinds.includes(k);c.dataset.weaveKind='1';const span=hostDocument.createElement('span');span.textContent=k;label.append(c,span);kindsGrid.append(label);}kindsWrap.append(kindsTitle,kindsGrid);w.append(kindsWrap);
+    const w=hostDocument.createElement('div');w.innerHTML='<label>档案记忆模式<select id="weave-mode"><option value="archive">仅归档</option><option value="compact">精简记忆</option><option value="smart">智能记忆</option><option value="deep">深度记忆</option></select></label><label>记忆运行模式<select id="summary-mode"><option value="auto">智能自动（推荐）</option><option value="local">本地超长记忆</option><option value="enhanced">增强超长记忆</option><option value="legacy">简约模式 · 古法总结</option></select></label><label>检索引擎<select id="weave-engine"><option value="hybrid">凝忆 · BM25 + 实体 + 余温</option><option value="classic">原版检索</option></select></label><label>记忆注入预算（估算 Token）<input id="weave-budget" type="number" min="200" max="12000"></label><label><input id="weave-adaptive" type="checkbox"> 自适应预算（凝忆模式，上限为上述预算）</label><p>当前召回：'+(resultForChat?.selected?.length||0)+' 条；估算 '+(resultForChat?.estimate||0)+' Tokens。动态模式包含摘要与档案；旧版模式仅限制档案。摘要召回：'+(resultForChat?.summaries?.length||0)+' 条；显式剧情因果：'+(resultForChat?.causalCount||0)+' 条。</p>';el.append(w);const auto=hostDocument.createElement('label');auto.innerHTML='<input type="checkbox" id="auto-hide"> 自动隐藏已确认的旧 AI 正文（实验；默认关闭）';w.append(auto);const ve=hostDocument.createElement('div');ve.innerHTML='<label><input id="vector-enabled" type="checkbox"> 可选向量检索（剧情将发送到指定服务）</label><label><input id="vector-migration" type="checkbox"> 后台补全历史摘要向量（可能产生 API 费用，默认关闭）</label><label>完整 Embedding URL<input id="vector-url" type="url"></label><label>模型<input id="vector-model"></label><label>API Key（仅本次浏览器会话）<input id="vector-key" type="password"></label>';w.append(ve);const guide=hostDocument.createElement('details');guide.innerHTML='<summary>免费向量 API 获取指南</summary><p>硅基流动提供免费模型的情况以官方价格页为准。启用后剧情文本将发送至服务商。</p><p><a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener noreferrer">获取 API Key</a> · <a href="https://siliconflow.cn/pricing" target="_blank" rel="noopener noreferrer">模型价格</a> · <a href="https://siliconflow.readme.io/reference/createembedding" target="_blank" rel="noopener noreferrer">接口文档</a></p><p>注册、创建密钥、复制到上方，保存设置。</p>';const fill=hostDocument.createElement('button');fill.type='button';fill.textContent='填入硅基流动 BGE-M3 配置';fill.onclick=()=>{$('#vector-url',el).value='https://api.siliconflow.cn/v1/embeddings';$('#vector-model',el).value='BAAI/bge-m3';};guide.append(fill);w.append(guide);const layer=hostDocument.createElement('label');layer.innerHTML='<input type="checkbox" id="memory-layers"> 章节索引与关联召回（实验，保留原始摘要）';w.append(layer);$('#memory-layers',el).checked=cfg.layers;$('#vector-enabled',el).checked=cfg.vectorEnabled;$('#vector-migration',el).checked=cfg.vectorMigration;$('#vector-url',el).value=cfg.vectorUrl;$('#vector-model',el).value=cfg.vectorModel;$('#vector-key',el).value=sessionStorage.getItem('capricorn-vector-key')||'';const vs=hostDocument.createElement('p');vs.textContent=vectorHealth.info({...config(),vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})+"；"+migration.info()+"；向量通道："+(vectorLane.busy()?"忙碌":"空闲")+"；"+vector.info()+"；"+retrieval.info();w.append(vs);$('#auto-hide',el).checked=cfg.autoHide;$('#weave-engine',el).value=cfg.engine;$('#weave-adaptive',el).checked=cfg.adaptive;const inspect=hostDocument.createElement('details');const caption=hostDocument.createElement('summary');caption.textContent='查看最近一次准备注入的记忆与召回原因';const pre=hostDocument.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent='召回阶段：'+(resultForChat?.recallStage||'—')+'；证据等级：'+({strong:'较强',limited:'有限',weak:'较弱',none:'无'}[resultForChat?.recallConfidence]||'—')+'\n'+(resultForChat?.details||[]).map(x=>x.id+'：'+x.reason+(x.group?' ['+x.group+']':'')+(x.importance?' · '+({high:'重点',significant:'结构化线索',normal:'常规',low:'简略'}[x.importance]||x.importance):'')+(x.priorityReasons?.length?'（'+x.priorityReasons.join('、')+'）':'')+(x.compressed?' · 分级摘录':'')).join('\n')+'\n\n'+(resultForChat?.content||(recentResult?'认知授权或来源已变化，请重新生成后查看':'暂无'));inspect.append(caption,pre);w.append(inspect);$('#summary-mode',el).value=cfg.summaryMode==='unified'?(cfg.vectorEnabled?'enhanced':'local'):cfg.summaryMode;$('#weave-mode',el).value=cfg.weaveMode;$('#weave-budget',el).value=cfg.weaveBudget;const kindsWrap=hostDocument.createElement('div');kindsWrap.className='shiyi-kind-section';const kindsTitle=hostDocument.createElement('div');kindsTitle.className='shiyi-kind-title';kindsTitle.textContent='档案召回类别';const kindsGrid=hostDocument.createElement('div');kindsGrid.className='shiyi-kind-grid';for(const k of kinds){const label=hostDocument.createElement('label');label.className='shiyi-kind-chip';const c=hostDocument.createElement('input');c.type='checkbox';c.value=k;c.checked=cfg.weaveKinds.includes(k);c.dataset.weaveKind='1';const span=hostDocument.createElement('span');span.textContent=k;label.append(c,span);kindsGrid.append(label);}kindsWrap.append(kindsTitle,kindsGrid);w.append(kindsWrap);
     const modeSelect=$('#summary-mode',el);const modeLabel=modeSelect.closest('label');w.prepend(modeLabel);const modeHint=hostDocument.createElement('p');modeLabel.after(modeHint);const adviceLabel=hostDocument.createElement("label"),advice=hostDocument.createElement("input");advice.type="checkbox";advice.checked=cfg.modeAdvice;adviceLabel.append(advice," 智能模式切换建议");modeHint.after(adviceLabel);const advancedIds=['weave-engine','weave-adaptive','auto-hide','memory-layers'];const updateMode=()=>{const simple=modeSelect.value==='legacy',local=modeSelect.value==='local';for(const id of advancedIds)$('#'+id,el).closest('label').hidden=simple;ve.hidden=simple||local;guide.hidden=simple||local;vs.hidden=simple||local;modeHint.textContent=modeSelect.value==='auto'?'自动：小规模古法，超预算后本地超长；向量可选。':simple?'古法总结：完整世界书 + 档案检索，不调用向量服务。':local?'本地超长：使用已有摘要和本地索引。':'增强超长：配置并启用向量服务后增强召回。';};modeSelect.addEventListener('change',updateMode);updateMode();
-    if (resultForChat?.knowledgeSources?.length) {
+    if (resultForChat?.knowledgeEvidence?.length) {
       appendMemoryProvenance(hostDocument, inspect, () => {
-        if (identity() !== settingsChat || state.weaveResult !== resultForChat) return;
+        if (identity() !== settingsChat || state.weaveResult !== resultForChat || !knowledgeStillActive(resultForChat)) return;
         const view = readMemory();
-        const ledger = view.ledger();
-        const visible = knowledgeForCharacter(ledger);
-        if (resultForChat.viewpoint && activeViewpoint(settingsChat) === resultForChat.viewpoint) {
-          visible.push(...knowledgeForCharacter(ledger, resultForChat.viewpoint));
-        }
-        const allowed = new Set(visible.map(row => JSON.stringify([row.id, row.sourceKey])));
         const sources = new Map();
-        for (const [id, key] of resultForChat.knowledgeSources) {
-          if (!key || !allowed.has(JSON.stringify([id, key]))) continue;
-          const source = view.provenance('knowledge', id, { sourceKey: key })?.sources[0];
-          if (source?.active) sources.set(source.key, source);
+        for (const item of resultForChat.knowledgeEvidence) {
+          for(const key of item.sourceKeys){
+            const source = view.provenance('knowledge', item.id, { sourceKey: key })?.sources[0];
+            if (source?.active) sources.set(source.key, source);
+          }
         }
         if (sources.size) return {
           origin: 'derived', active: true,
           sources: [...sources.values()].sort((a, b) => a.floor - b.floor),
         };
-      }, undefined, '认知来源');
+      }, undefined, '认知事实与授权来源');
     }
     if(resultForChat?.causalEvidence?.length){
       const readCausalSources=()=>{
@@ -1602,7 +1593,7 @@ export async function startMemory(shared) {
     const viewpointLabel=hostDocument.createElement('label');
     const viewpointInput=hostDocument.createElement('input');
     viewpointInput.maxLength=80;
-    viewpointInput.value=viewpoints.get(settingsChat)||'';
+    viewpointInput.value=viewpoints.get(settingsChat)?.name||'';
     viewpointInput.placeholder='留空时仅使用公开认知';
     viewpointLabel.append('角色认知视角（仅本页面单聊，填写当前角色的准确姓名）',viewpointInput);
     const updateViewpoint=()=>{viewpointLabel.hidden=modeSelect.value==='legacy'||$('#weave-engine',el).value!=='hybrid';};
@@ -1798,7 +1789,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.4</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.5</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};

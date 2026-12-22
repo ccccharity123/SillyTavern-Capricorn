@@ -1,5 +1,5 @@
 import { hasOwn } from './compat.js';
-import {buildKnowledge,buildTraces,createKnowledgeAccumulator,createTraceAccumulator,normalize,table} from './traces.js?v=4.8.0-rc.9';
+import {buildKnowledge,buildTraces,createKnowledgeAccumulator,createTraceAccumulator,normalize,table} from './traces.js?v=4.8.0-rc.19';
 export const kinds=['人物','关系','事件','物品','伏笔','成长','地点'];
 
 export function createLedgerProjection() {
@@ -43,27 +43,52 @@ export function buildLedger(messages,hash,deleted,hidden,previous={},stable=()=>
  return {rows,...projectLedger(rows,hidden,cache),live};
 }
 
-// Callers must pass an explicitly known speaking character. A missing identity has public access only.
-export function knowledgeForCharacter(ledger, viewer) {
+// Structured cognition stays separate from shared searchable documents.
+export function knowledgeFacets(ledger, viewer) {
   const character = typeof viewer === 'string' ? viewer.trim().normalize('NFKC') : '';
   const entities = [];
   for (const item of ledger.knowledge ?? []) {
-    const belief = character ? item.beliefs.find(row => row.character === character) : undefined;
-    let title, fields, sourceKey;
-    if (belief) {
-      title = belief.topic || `${character}的认知`;
-      fields = { '角色': character, '人物看法（可能有误）': belief.view };
-      sourceKey = hasOwn(item.beliefSources||{},character)?item.beliefSources[character]:item.beliefsSource;
-    } else if (item.fact && (item.public === true || character && item.knowers.includes(character))) {
-      title = item.title;
-      fields = { [item.public ? '已公开事实' : '该角色明确知悉的事实']: item.fact };
-      sourceKey = item.public ? item.publicDisclosureSource : hasOwn(item.knowerSources||{},character)?item.knowerSources[character]:item.knowersSource;
-    } else continue;
-    const entity = { id: item.id, kind: '认知', title, fields, sourceFloor: item.floor };
-    Object.defineProperty(entity, 'sourceKey', { value: sourceKey, enumerable: false });
-    entities.push(entity);
+    const add = (facet, title, fields, sourceKey, factSource, nature) => {
+      const sourceKeys = [...new Set([sourceKey, factSource].filter(Boolean))];
+      if (ledger.rows && (!sourceKey || (facet !== 'belief' && !factSource) ||
+          sourceKeys.some(key => !hasOwn(ledger.rows,key) || !item.sources?.includes(key)))) return;
+      const entity = { id:item.id, kind:'认知', title, fields, sourceFloor:item.floor };
+      Object.defineProperties(entity, {
+        facet:{value:facet}, sourceKey:{value:sourceKey}, sourceKeys:{value:sourceKeys},
+        nature:{value:nature}, viewer:{value:character},
+      });
+      entities.push(entity);
+    };
+    if (!character && item.fact && item.public === true)
+      add('public',item.title,{'已公开事实':item.fact},item.publicDisclosureSource,item.factSource);
+    if (!character) continue;
+    const belief = item.beliefs.find(row => row.character === character);
+    if (belief) add('belief',belief.topic || `${character}的认知`,
+      {'角色':character,'人物看法（可能有误）':belief.view},
+      hasOwn(item.beliefSources||{},character)?item.beliefSources[character]:item.beliefsSource,null,belief.nature);
+    if (item.fact && item.knowers.includes(character))
+      add('known',item.title,{'该角色明确知悉的事实':item.fact},
+        hasOwn(item.knowerSources||{},character)?item.knowerSources[character]:item.knowersSource,item.factSource);
   }
   return entities;
+}
+
+export function knowledgeEvidence(row) {
+  return {id:row.id,facet:row.facet,viewer:row.viewer,sourceKeys:[...row.sourceKeys]};
+}
+
+export function knowledgeEvidenceActive(ledger, evidence) {
+  return knowledgeFacets(ledger,evidence.viewer).some(row => row.id===evidence.id &&
+    row.facet===evidence.facet && JSON.stringify(row.sourceKeys)===JSON.stringify(evidence.sourceKeys));
+}
+
+// Legacy one-result-per-topic callers keep belief-first behavior.
+export function knowledgeForCharacter(ledger, viewer) {
+  const rows=knowledgeFacets(ledger,viewer);
+  if (!viewer) return rows;
+  const byId=new Map();
+  for(const row of [...rows,...knowledgeFacets(ledger)]) if(!byId.has(row.id))byId.set(row.id,row);
+  return [...byId.values()];
 }
 const text=v=>Array.isArray(v)?v.join('、'):String(v??'');
 const names=r=>[r.title,...(Array.isArray(r.fields?.别名)?r.fields.别名:[]),...(Array.isArray(r.fields?.人物)?r.fields.人物:[])].map(normalize).filter(x=>x.length>=2);

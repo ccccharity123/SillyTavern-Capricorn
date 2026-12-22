@@ -223,7 +223,8 @@ export function hybrid(rows, entities, query, opt = {}) {
   const rank = new Map(lexical.map(({ doc }, i) => [doc.id, i + 1]));
   let vectorRanks = new Map();
   if (opt.vectorRank) {
-    const vectorDocs = [...lexical.slice(0, 192).map(item => item.doc), ...docs.filter(doc => doc.pin || doc.recent).slice(0, 64)];
+    const isOrdinary=doc=>!String(doc.key??'').startsWith('knowledge:');
+    const vectorDocs = [...lexical.filter(item=>isOrdinary(item.doc)).slice(0, 192).map(item => item.doc), ...docs.filter(doc => isOrdinary(doc)&&(doc.pin || doc.recent)).slice(0, 64)];
     vectorRanks = opt.vectorRank([...new Map(vectorDocs.map(doc => [doc.id, doc])).values()], query) || vectorRanks;
   }
   const network=opt.castNetwork;
