@@ -1,6 +1,6 @@
 import { hasOwn } from './compat.js';
 import { canonicalRowsFromSources, parseMemorySource } from './canon.js';
-import { createSummaryStatistics } from './memory-route.js';
+import { createSummaryStatistics } from './memory-route.js?v=4.8.0-rc.13';
 import { createTableIndex } from './memory-table-index.js?v=4.8.0-rc.9';
 import { buildLedger, createTableCache } from './weave.js?v=4.8.0-rc.9';
 
@@ -10,7 +10,7 @@ function own(object, key) {
 
 // One message snapshot can serve multiple reads of the chat variables.
 export function createMemoryData(hash) {
-  let currentScope;
+  let currentScope, scopeEpoch=0;
   let tables;
   let firstSeen;
   let accounting;
@@ -19,13 +19,14 @@ export function createMemoryData(hash) {
 
   function read({ scope, chatId, messages, data, source, excludeFloor, now = Date.now() }) {
     if (currentScope !== scope || !tables) {
-      currentScope = scope;
+      currentScope = scope;scopeEpoch++;
       tables = createTableCache(hash);
       firstSeen = new Map();
       accounting = createSummaryStatistics();
       tableIndex = createTableIndex(hash, createTableCache(hash));
       sourceHashes = new WeakMap();
     }
+    const capturedScopeEpoch=scopeEpoch;
     const cache = tables;
     const stability = firstSeen;
     const statistics = accounting;
@@ -161,7 +162,7 @@ export function createMemoryData(hash) {
       }
 
       return {
-        scope, archive, summaries: activeSummaries, summaryStats, ledger: activeLedger, activeDossiers, dossierSources, provenance, withData,
+        scope, scopeEpoch:capturedScopeEpoch, archive, summaries: activeSummaries, summaryStats, ledger: activeLedger, activeDossiers, dossierSources, provenance, withData,
         messageRevision: excludeFloor === undefined ? source?.revision : undefined,
         tableRevision: () => activeLedger().revision,
         rawTable: message => message ? cache.parse(itemFor(message)) : null,

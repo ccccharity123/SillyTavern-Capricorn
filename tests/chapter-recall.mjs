@@ -52,3 +52,16 @@ test('chapter groups scale to long chats without modifying original source recor
  assert.ok(groups.every(g=>g.keys.length<=12));
  assert.equal(JSON.stringify(large),before);
 });
+test('large chapter projection stays below worker block limit while full summaries retain tail and middle evidence',async()=>{
+ const {RETRIEVAL_BLOCK_CHARS,documentBlocks,projectionSize}=await import('../retrieval-blocks.js');
+ const huge=Object.fromEntries(Array.from({length:24},(_,i)=>['z'+i,{sourceMessage:i,title:'卷'+i,content:'开头'.repeat(1800)+'远期独特线索'+ '中间'.repeat(1800)+'尾部秘密'}]));
+ const original=huge.z0.content;
+ const corpus=createDocumentCorpus(huge,[],{layers:true,mode:'archive'});
+ const chapter=[...corpus.documents()].find(x=>x.kind==='chapter');
+ assert.ok(projectionSize(chapter)<RETRIEVAL_BLOCK_CHARS);
+ assert.ok(chapter.search.length<24576);
+ for await(const block of documentBlocks(corpus.documents(),()=>{}))assert.ok(block.every(doc=>projectionSize(doc)<=RETRIEVAL_BLOCK_CHARS));
+ assert.match(corpus.resolve('s:z0').search,/远期独特线索/);
+ assert.match(corpus.resolve('s:z0').search,/尾部秘密/);
+ assert.equal(huge.z0.content,original);
+});

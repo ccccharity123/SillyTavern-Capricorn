@@ -3,16 +3,27 @@ import {summaryImportance,priorityEnabled,priorityBonus} from './memory-priority
 import {relevantContinuity} from './continuity.js?v=4.8.0-rc.7';
 import {planCausalRecall} from './causal-recall.js?v=4.8.0-rc.6';
 import { hasOwn, lastItem } from './compat.js';
-import {chapters} from './layers.js?v=4.8.0-rc.5';
+import {chapters} from './layers.js?v=4.8.0-rc.13';
 import {selectForeshadow} from './foreshadow.js?v=4.8.0-rc.1';
 import {threadStatus} from './thread-status.js';
 // Independent lexical retrieval: BM25 + entity matching + bounded conversational carryover.
 const encoder=new TextEncoder();
 export const cost=s=>Math.ceil(encoder.encode(s).length/2);
-export function hybridBudget(limit, query, adaptive, recall = {}) {
+export function planHybridBudget(limit, query, adaptive, recall = {}) {
   const ceiling = Number.isFinite(Number(limit)) ? Math.max(0, Math.floor(Number(limit))) : 0;
-  const ratio = recall.anchor && recall.confidence === 'strong' ? 1 : ['expanded','deep'].includes(recall.stage) ? .85 : .65;
-  return adaptive ? Math.min(ceiling, Math.max(Math.ceil(ceiling * ratio), Math.ceil(cost(query) * 1.5))) : ceiling;
+  if(!adaptive)return {budget:ceiling,ceiling,reason:'固定预算'};
+  let ratio=.65,reason='常规召回';
+  if(recall.anchor&&recall.confidence==='strong'){ratio=1;reason='明确远期证据';}
+  else if(recall.anchor){ratio=.9;reason='远期候选待核对';}
+  else if(recall.stage==='deep'){ratio=recall.mode==='deep'?.95:.85;reason='多轮场景扩查';}
+  else if(recall.stage==='expanded'||recall.cue){ratio=.85;reason='上下文扩查';}
+  else if(recall.confidence==='limited'){ratio=.75;reason='有限证据';}
+  else if(recall.stage==='none'){ratio=.5;reason='无明确查询';}
+  const floor=Math.ceil(cost(String(query??''))*1.5);
+  return {budget:Math.min(ceiling,Math.max(Math.ceil(ceiling*ratio),floor)),ceiling,reason};
+}
+export function hybridBudget(limit,query,adaptive,recall={}){
+  return planHybridBudget(limit,query,adaptive,recall).budget;
 }
 const exactText=s=>String(s??'').trim();
 // Require an explicit calendar date or a numbered story day; vague times may recur.

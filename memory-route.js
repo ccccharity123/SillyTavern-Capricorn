@@ -19,10 +19,10 @@ export function createSummaryStatistics() {
         revision++;
       }
       entries.delete(key);
-    } else if (!old || old.content !== row.content || old.title !== row.title || old.storyTime !== row.storyTime) {
+    } else if (!old || old.content !== row.content || old.title !== row.title || old.storyTime !== row.storyTime || old.floor !== row.sourceMessage) {
       const cost = rowCost(row);
       estimate += cost - (old?.cost || 0);
-      entries.set(key, { title: row.title, content: row.content, storyTime: row.storyTime, cost });
+      entries.set(key, { title: row.title, content: row.content, storyTime: row.storyTime, floor: row.sourceMessage, cost });
       encoded++;
       revision++;
     }

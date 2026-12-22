@@ -1,8 +1,9 @@
+import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
 import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.9';
 import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.8';
 import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.7';
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.6';
-import {chapterGroups} from './layers.js?v=4.8.0-rc.5';
+import {chapterGroups} from './layers.js?v=4.8.0-rc.13';
 import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
 import { sameSources, createScanRetry, auditMemory, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
 import {createReviewCheckpoint,recoverReviewCheckpoints} from './review-checkpoint.js?v=4.8.0-rc.12';
@@ -17,17 +18,17 @@ import {createVectorHealth} from './vector-health.js';
 import {createVectorLane} from './vector-lane.js';
 import {createMigration,embedBatch,vectorScope} from './migration.js';
 import {createVectorStore} from './vector-store.js';
-import {routeMemoryFromStats} from './memory-route.js';
-import {createMemoryData} from './memory-data.js?v=4.8.0-rc.9';
+import {routeMemoryFromStats} from './memory-route.js?v=4.8.0-rc.13';
+import {createMemoryData} from './memory-data.js?v=4.8.0-rc.13';
 import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.11';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js';
 import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.5';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.9';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.13';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,hybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.9';
+import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.13';
 import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.12';
 import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
@@ -195,12 +196,7 @@ export async function startMemory(shared) {
   const autoDossier=()=>ledger().entities;
   const summaryCache=createSummaryDocCache(),entityCache=createEntityDocCache();let summaryScope='',importanceMemo,castMemo;
   const indexSession=globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
-  function indexRevision(view,cfg){
-    if(view.messageRevision==null)return null;
-    const metadata=hash(JSON.stringify([view.archive.meta,view.archive.dossier,view.archive.weavePins]));
-    return JSON.stringify([indexSession,view.scope,view.messageRevision,view.tableRevision(),view.summaryStats().revision,
-      archiveRevision,metadata,cfg.weaveMode,cfg.weaveKinds,cfg.layers]);
-  }
+  const indexRevision=createCorpusRevision(indexSession);
   function recallInputs(chat,view,rows,cfg,budget){
     const l=view.ledger(), a=view.archive;
     const entities=view.activeDossiers(rows);
@@ -252,8 +248,11 @@ export async function startMemory(shared) {
       verifySources();
       const invalidBefore=retrieval.metrics().invalidSnapshots;
       let ranked=revision&&await retrieval.top(query,scope,revision,192,guard);
-      if(retrieval.metrics().invalidSnapshots!==invalidBefore){
-        warmKey='';warmRetryAt=0;warmStatus='索引异常，等待重新预热';
+      if(retrieval.metrics().invalidSnapshots!==invalidBefore||!ranked&&revision&&revision===warmCorpusRevision){
+        warmKey='';warmCorpusRevision=null;warmRetryAt=0;warmStatus='索引不可用，等待重新预热';
+      }else if(!ranked&&revision){
+        // An external edit can change the corpus without touching our archive counter.
+        warmKey='';
       }
       if(!ranked)ranked=await retrieval.topBlocks(corpus.documents,query,192,guard);
       return ranked.matches.flatMap(({id,score})=>{
@@ -270,7 +269,8 @@ export async function startMemory(shared) {
     const candidates=corpus?corpus.candidates(recall.scores,scene,echo,recall.anchor):docs;
     const scores=corpus?candidates.map(doc=>recall.scores.get(doc.id)||0):recall.scores;
     const query=['expanded','deep'].includes(recall.stage)?scene.expanded:scene.primary;
-    const limit=hybridBudget(budget,query,options.adaptive,recall);
+    const budgetPlan=planHybridBudget(budget,query,options.adaptive,{...recall,mode:cfg.weaveMode,cue:scene.cue});
+    const limit=budgetPlan.budget;
     const requestedActor=cfg.weaveMode==='archive'?'':activeViewpoint(scope,type);
     const actor=options.castNetwork?.canonical.get(requestedActor.normalize('NFKC').toLowerCase())===null?'':requestedActor;
     const perspective=recallViewpoint(l,actor,query,Math.min(360,Math.floor(limit*.25)));
@@ -297,7 +297,7 @@ export async function startMemory(shared) {
     }
     const content=[result.content,perspective.content].filter(Boolean).join('\n\n');
     return {
-      ...result, estimate:cost(content), budget:limit, recallStage:recall.stage, recallConfidence:recall.confidence, knowledgeSources,
+      ...result, estimate:cost(content), budget:limit, budgetReason:budgetPlan.reason, budgetCeiling:budgetPlan.ceiling, recallStage:recall.stage, recallConfidence:recall.confidence, knowledgeSources,
       content,
       selected:[...new Set([...result.selected,...perspective.selected])],
       viewpoint:perspective.content?actor:'',
@@ -808,7 +808,7 @@ export async function startMemory(shared) {
     },350);
   }
   hostDocument.addEventListener?.('input',onDraftInput);
-  let warmKey='', warmStatus='等待空闲', warming=false, warmRetryAt=0;
+  let warmKey='', warmCorpusRevision=null, warmStatus='等待空闲', warming=false, warmRetryAt=0;
   function warmLocal(id,messages,cfg){
     if(shared.flags.memory===false||warming||Date.now()<warmRetryAt||generation||hostDocument.hidden||state.open||state.queue.length||cfg.engine!=='hybrid'||state.routeMode!=='unified'||typeof Worker==='undefined')return;
     const revision=archiveRevision, sourceVersion=state.messageVersion?.();
@@ -822,12 +822,15 @@ export async function startMemory(shared) {
       };
       guard();
       const view=readMemory(messages), rows=view.summaries();
+      const candidateToken=warmCorpusRevision?indexRevision(view,cfg):null;
+      guard();
+      if(candidateToken&&candidateToken===warmCorpusRevision){warmKey=key;warmStatus='记忆内容无变化，复用已建索引';return;}
       const {docs,corpus}=recallInputs([],view,rows,{...cfg,summaryMode:'unified'},cfg.weaveBudget);
       const token=corpus?indexRevision(view,cfg):null;
       if(corpus&&!token){warmKey=key;warmStatus='宿主消息版本不可用：按需分片检索';return;}
       const result=corpus?await retrieval.warmBlocks(corpus.documents(),id,guard,token,task):
         await retrieval.warm(docs,id,lexicalStore,guard);
-      guard();if(result)warmKey=key;else warmRetryAt=Date.now()+30000;warmStatus=result?'本地索引已预热':'后台线程不可用：按需检索';
+      guard();if(result){warmKey=key;warmCorpusRevision=token;}else warmRetryAt=Date.now()+30000;warmStatus=result?'本地索引已预热':'后台线程不可用：按需检索';
     }catch{warmRetryAt=Date.now()+3000;warmStatus='预热让位或已过期';}finally{warming=false;}};
     if(shared.maintenance){
       warming=false;
@@ -1666,7 +1669,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.8</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.9</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1751,6 +1754,7 @@ export async function startMemory(shared) {
       '记忆模式':mode,
       '审核草稿检查点':draftStatus,
       '后台重试':scanRetry.status(id).failures?Math.ceil(scanRetry.status(id).wait/1000)+' 秒后重试':'正常',
+      '预算策略':prepared?.budgetReason?prepared.budgetReason+' · '+prepared.budget+' / '+prepared.budgetCeiling:'固定或暂无',
       '最近动态注入':prepared?`${prepared.summaries?.length||0} 条摘要 / ${prepared.estimate||0} 估算 Token（上限 ${prepared.budget}）`:'暂无',
       '场景召回':({direct:'当前输入命中',expanded:'已用近期场景扩查',weak:'线索有限',none:'无有效查询'})[prepared?.recallStage]||'暂无',
       '未结伏笔':prepared?.threadCount??0,
@@ -1786,7 +1790,7 @@ export async function startMemory(shared) {
   };
   state.resume=()=>{
     projectedRevision=undefined;
-    warmKey='';
+    warmKey='';warmCorpusRevision=null;
     state.root?.style.removeProperty('display');
   };
   state.detach=()=>{
@@ -1853,6 +1857,7 @@ export async function startMemory(shared) {
   state.clearDerivedCaches=()=>serial(async()=>{
     const id=identity();
     if(!id)throw Error('请先打开聊天');
+    warmKey='';warmCorpusRevision=null;warmRetryAt=0;
     const [workerOK,lexicalOK]=await Promise.all([retrieval.clear(id),lexicalStore.clear(id)]);
     check(id);
     vector.reset();
