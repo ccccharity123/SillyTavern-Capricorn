@@ -95,12 +95,12 @@ export function timelineOrder(rows,byDate=false){
 }
 export function latestStoryClock(rows){
   let latest=null;
-  for(const row of Object.values(rows||{})){
+  for(const [source,row] of Object.entries(rows||{})){
     const value=row?.value;
     if(!value||!Number.isSafeInteger(row.floor)||!['当前','现在',''].includes(String(value.叙事时态||'').trim()))continue;
     const parsed=parseStoryDate(value.时间);
-    if(!parsed||parsed.end||parsed.uncertainEnd||dateKey(parsed.start)===null)continue;
-    if(!latest||row.floor>latest.floor)latest={floor:row.floor,date:parsed.start,label:parsed.label};
+    if(!parsed||parsed.end||parsed.uncertainEnd||parsed.start.rest||dateKey(parsed.start)===null)continue;
+    if(!latest||row.floor>latest.floor)latest={source,floor:row.floor,date:parsed.start,label:parsed.label};
   }
   return latest;
 }

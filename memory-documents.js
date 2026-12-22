@@ -2,7 +2,7 @@ import {castSelection,castDirect} from './cast-network.js?v=4.8.0-rc.9';
 import {summaryImportance,priorityEnabled} from './memory-priority.js?v=4.8.0-rc.8';
 import { hasOwn } from './compat.js';
 import {chapterSize,chapterGroups,chapterDocument} from './layers.js?v=4.8.0-rc.13';
-import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.17';
+import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.18';
 
 const candidateChars = 512 * 1024;
 const candidateCount = 512;

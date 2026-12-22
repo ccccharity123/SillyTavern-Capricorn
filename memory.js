@@ -1,3 +1,4 @@
+import {agendaEvidenceActive} from './agenda-recall.js?v=4.8.0-rc.18';
 import {locateHistory} from './history-recall.js?v=4.8.0-rc.17';
 import {inspectMemoryHealth,checkpointHealth,storageHealth} from './memory-health.js?v=4.8.0-rc.16';
 import {createCheckpointThrottle} from './memory-checkpoints.js?v=4.8.0-rc.15';
@@ -5,7 +6,7 @@ import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
 import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.9';
 import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.8';
 import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.7';
-import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.6';
+import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.18';
 import {chapterGroups} from './layers.js?v=4.8.0-rc.13';
 import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
 import { sameSources, createScanRetry, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
@@ -26,17 +27,17 @@ import {createMemoryData} from './memory-data.js?v=4.8.0-rc.13';
 import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.16';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js?v=4.8.0-rc.17';
-import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.17';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.17';
+import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.18';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.18';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.17';
+import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.18';
 import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.16';
 import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
 import {table,traces,fuzzy} from './traces.js';
-import { createDossier } from './dossier.js?v=4.8.0-rc.6';
+import { createDossier } from './dossier.js?v=4.8.0-rc.18';
 import { memoryBackupSnapshot, restoreMemoryBackup, undoMemoryRestore } from './backup.js?v=4.8.0-rc.14';
 import {createMemoryRestoreJournal,suppressUndoneProjection} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.10';
@@ -1562,7 +1563,11 @@ export async function startMemory(shared) {
         const view=readMemory(),ledger=view.ledger(),active=new Set(view.activeDossiers());
         const graph=causalGraph(ledger.entities.filter(row=>active.has(row)),ledger.rows,config().weaveKinds||kinds);
         const sources=new Map();
+        const pathIds=new Set(resultForChat.causalPath?.edgeIds||[]);
+        const pathEdges=resultForChat.causalEvidence.filter(edge=>pathIds.has(edge.id));
+        const pathActive=pathEdges.length===pathIds.size&&pathEdges.every(edge=>causalEvidenceActive(graph,edge,ledger.rows));
         for(const edge of resultForChat.causalEvidence){
+          if(pathIds.has(edge.id)&&!pathActive)continue;
           if(!causalEvidenceActive(graph,edge,ledger.rows))continue;
           const source=view.provenance('table',edge.source)?.sources[0];
           if(source?.active)sources.set(source.key,source);
@@ -1573,6 +1578,26 @@ export async function startMemory(shared) {
         if(!readCausalSources()?.sources.some(r=>r.key===source.key))return false;
         const ok=jumpToSource(source);if(ok)state.closeModal?.();return ok;
       },'剧情因果来源');
+    }
+    if(resultForChat?.agendaEvidence?.length){
+      const readAgendaSources=()=>{
+        if(identity()!==settingsChat||state.weaveResult!==resultForChat)return;
+        const view=readMemory(),ledger=view.ledger(),active=new Set(view.activeDossiers());
+        const entities=ledger.entities.filter(row=>active.has(row)),categories=config().weaveKinds||kinds;
+        const sources=new Map();
+        for(const item of resultForChat.agendaEvidence){
+          if(!agendaEvidenceActive(entities,ledger.rows,categories,item))continue;
+          for(const key of item.sources){
+            const source=view.provenance('table',key)?.sources[0];
+            if(source?.active)sources.set(source.key,source);
+          }
+        }
+        if(sources.size)return {origin:'derived',active:true,sources:[...sources.values()].sort((a,b)=>a.floor-b.floor)};
+      };
+      appendMemoryProvenance(hostDocument,inspect,readAgendaSources,source=>{
+        if(!readAgendaSources()?.sources.some(r=>r.key===source.key))return false;
+        const ok=jumpToSource(source);if(ok)state.closeModal?.();return ok;
+      },'剧情事项来源');
     }
     const viewpointLabel=hostDocument.createElement('label');
     const viewpointInput=hostDocument.createElement('input');
@@ -1773,7 +1798,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.3</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.4</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1864,6 +1889,8 @@ export async function startMemory(shared) {
       '场景召回':({direct:'当前输入命中',expanded:'已用近期场景扩查',weak:'线索有限',none:'无有效查询'})[prepared?.recallStage]||'暂无',
       '未结伏笔':prepared?.threadCount??0,
       '剧情因果证据':prepared?.causalCount??0,
+      '跨阶段因果路径':prepared?.causalPath?(prepared.causalPath.kind==='bidirectional'?'双向记录，待核对':prepared.causalPath.edgeIds.length+' 条显式边'):'暂无',
+      '剧情事项核对':prepared?.agendaCount??0,
       '本轮记忆核对提示':prepared?.conflictCount??0,
       '重点摘要召回':prepared?.priorityCount??0,
       '明确历史定位':prepared?.historyLocation?.requested?('定位 '+prepared.historyLocation.matched+'/'+prepared.historyLocation.requested+' / 注入 '+prepared.historyReferenceCount+' 条 / 未覆盖候选 '+prepared.historyLocation.omitted):'暂无',

@@ -1,4 +1,4 @@
-import {latestStoryClock,deadlineHint} from './story-calendar.js';
+import {latestStoryClock,deadlineHint} from './story-calendar.js?v=4.8.0-rc.18';
 import {indexDossierLinks} from './dossier-links.js?v=4.8.0-rc.2';
 import { hasOwn } from './compat.js';
 import {fuzzy} from './traces.js';

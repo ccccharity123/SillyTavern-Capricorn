@@ -1,7 +1,8 @@
 import {castSelection,castNames,castDirect,castLine} from './cast-network.js?v=4.8.0-rc.9';
 import {summaryImportance,priorityEnabled,priorityBonus} from './memory-priority.js?v=4.8.0-rc.8';
 import {relevantContinuity} from './continuity.js?v=4.8.0-rc.7';
-import {planCausalRecall} from './causal-recall.js?v=4.8.0-rc.6';
+import {planCausalContinuity} from './causal-recall.js?v=4.8.0-rc.18';
+import {planAgendaRecall} from './agenda-recall.js?v=4.8.0-rc.18';
 import { hasOwn, lastItem } from './compat.js';
 import {chapters} from './layers.js?v=4.8.0-rc.13';
 import {selectForeshadow} from './foreshadow.js?v=4.8.0-rc.1';
@@ -361,10 +362,13 @@ export function hybrid(rows, entities, query, opt = {}) {
   // Only sources actually represented by an excerpt count as covered.
   const chapterCandidates=candidates.filter(d=>d.kind==='chapter');
   const maxChapterBudget=chapterCandidates.length?Math.floor(space*.18):0;
-  const causal=opt.mode==='smart'||opt.mode==='deep'
-    ?planCausalRecall(opt.causalEntities||[],opt.causalRows,opt.categories,query):[];
-  const causalEvidence=[];
-  const maxCausalBudget=causal.length?Math.floor(space*.18):0;
+  const structured=opt.mode==='smart'||opt.mode==='deep';
+  const causal=structured?planCausalContinuity(opt.causalEntities||[],opt.causalRows,opt.categories,query,opt.primaryQuery??query):{path:null,local:[]};
+  const causalEvidence=[],agendaEvidence=[];
+  let causalPath=null;
+  // A route is atomic: never label an incomplete sequence as a full path.
+  const pathCap=causal.path?Math.floor(space*.30):0;
+  const localCap=causal.local.length?Math.floor(space*.18):0;
   const conflicts=opt.mode==='smart'||opt.mode==='deep'
     ?relevantContinuity(opt.causalEntities||[],opt.causalRows,opt.categories,query,opt.conflictReviewed):[];
   const conflictEvidence=[];
@@ -396,7 +400,46 @@ export function hybrid(rows, entities, query, opt = {}) {
     lines.push({kind:'cast',line:castContent});
     for(const edge of castEvidence)details.push({id:edge.id,reason:'明确人物参与记录',sources:[edge.source],group:'cast',excerpt:false});
   }
-  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+maxCausalBudget+(spent.conflict||0)+(spent.cast||0))/Math.max(1,space))));
+  const causalLabel='剧情因果证据（随层档案显式记录；不推断新的因果）';
+  let causalLine=causalLabel;
+  if(causal.path){
+    const label=causal.path.kind==='bidirectional'
+      ?'剧情因果路径（两个方向均有显式记录，存在循环可能，待核对；不裁定因果）'
+      :'剧情因果路径（仅列逐条明确边，不推断首尾直接因果）';
+    const pathLines=causal.path.kind==='bidirectional'?['方向一：',...causal.path.edges.slice(0,causal.path.forwardCount).map(edge=>edge.line),'方向二：',...causal.path.edges.slice(causal.path.forwardCount).map(edge=>edge.line)]:causal.path.edges.map(edge=>edge.line);
+    const pathText=label+'\n'+pathLines.join('\n');
+    if(cost('\n'+pathText)<=Math.min(pathCap,budget-used)){
+      causalLine=pathText;causalPath={...causal.path,edgeIds:[...new Set(causal.path.edges.map(edge=>edge.id))]};
+      causalEvidence.push(...new Map(causal.path.edges.map(edge=>[edge.id,edge])).values());
+    }
+  }
+  const causalCap=causalPath?pathCap:localCap;
+  for(const edge of causal.local){
+    if(causalEvidence.some(item=>item.id===edge.id))continue;
+    const next=causalLine+(causalPath&&causalEvidence.length===causalPath.edgeIds.length?'\n其他局部因果记录（不属于上述路径）：':'')+'\n'+edge.line;
+    if(cost('\n'+next)>Math.min(causalCap,budget-used))continue;
+    causalLine=next;causalEvidence.push(edge);
+  }
+  if(causalEvidence.length){
+    used+=cost('\n'+causalLine);spent.causal=cost('\n'+causalLine);
+    lines.push({kind:'causal',line:causalLine});
+    for(const edge of causalEvidence)details.push({id:edge.id,reason:causalPath?.edgeIds.includes(edge.id)?'显式因果路径':'显式剧情因果',sources:[edge.source],group:'causal',excerpt:false});
+  }
+  const agenda=structured?planAgendaRecall(opt.causalEntities||[],opt.causalRows,opt.categories,opt.primaryQuery??query,
+    {castNetwork:network,causalEvidence}):[];
+  let agendaLine='剧情事项核对（当前公开记录；历史状态不等于现状，不自动兑现、失效或重开）';
+  const agendaCap=agenda.length?Math.floor(space*.18):0;
+  for(const item of agenda){
+    const next=agendaLine+'\n'+item.line;
+    if(cost('\n'+next)>Math.min(agendaCap,budget-used))continue;
+    agendaLine=next;agendaEvidence.push(item);
+  }
+  if(agendaEvidence.length){
+    used+=cost('\n'+agendaLine);spent.agenda=cost('\n'+agendaLine);
+    lines.push({kind:'agenda',line:agendaLine});
+    for(const item of agendaEvidence)details.push({id:item.id,reason:'明确事项状态',sources:item.sources,group:'agenda',excerpt:false});
+  }
+  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+(spent.causal||0)+(spent.agenda||0)+(spent.conflict||0)+(spent.cast||0))/Math.max(1,space))));
   let chapterSpent=0;
   const queryTerms=[...new Set(tokenize(query))];
   function chapterTake(d,cap){
@@ -439,19 +482,6 @@ export function hybrid(rows, entities, query, opt = {}) {
     if(chapterSpent>=maxChapterBudget)break;
     chapterTake(d,maxChapterBudget-chapterSpent);
   }
-  // Keep explicit graph evidence atomic; never truncate an arrow or its source.
-  const causalLabel='剧情因果证据（随层档案显式记录；不推断新的因果）';
-  let causalLine=causalLabel;
-  for(const edge of causal){
-    const next=causalLine+'\n'+edge.line;
-    if(cost('\n'+next)>Math.min(maxCausalBudget,budget-used))continue;
-    causalLine=next;causalEvidence.push(edge);
-  }
-  if(causalEvidence.length){
-    used+=cost('\n'+causalLine);spent.causal=cost('\n'+causalLine);
-    lines.push({kind:'causal',line:causalLine});
-    for(const edge of causalEvidence)details.push({id:edge.id,reason:'显式剧情因果',sources:[edge.source],group:'causal',excerpt:false});
-  }
   // Reuse unused allocations, without re-injecting chapter sources.
   for(const d of regular)take(d,Infinity);
   for(const d of chapterCandidates){
@@ -464,6 +494,6 @@ export function hybrid(rows, entities, query, opt = {}) {
   let next=0;
   if(lines.length)content=header+'\n'+lines.map(d=>d.kind==='summary'?chronological[next++].line:d.line).join('\n');
   summaries.sort((a,b)=>(rows[a]?.sourceMessage??0)-(rows[b]?.sourceMessage??0));
-  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,castCount:castEvidence.length,castAmbiguous:castWarning,
+  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalPath,agendaEvidence,agendaCount:agendaEvidence.length,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,castCount:castEvidence.length,castAmbiguous:castWarning,
     historyReferenceCount:summaries.filter(key=>references.has('s:'+key)).length,threadCount:[...threads.keys()].filter(id=>picked.has(id)).length};
 }

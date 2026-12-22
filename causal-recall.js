@@ -52,20 +52,73 @@ function evidence(from,edge,sourceRows){
     ownerId:edge.ownerId,ownerKind:edge.ownerKind,source:edge.source,floor};
 }
 
+// Longest non-overlapping explicit titles; ambiguous/excluded long titles
+// block overlapping shorter names instead of silently selecting a different event.
+export function causalSeeds(graph,query){
+  const text=norm(query),hits=[];
+  for(const [key,row] of graph.names){
+    let at=text.indexOf(key),count=0;
+    while(at>=0&&count++<12){
+      const end=at+key.length;
+      if(!(/^[a-z0-9]/u.test(key)&&/[a-z0-9]/u.test(text[at-1]||''))&&
+         !(/[a-z0-9]$/u.test(key)&&/[a-z0-9]/u.test(text[end]||'')))hits.push({key,row,start:at,end});
+      at=text.indexOf(key,at+1);
+    }
+  }
+  hits.sort((a,b)=>b.key.length-a.key.length||a.start-b.start);
+  const chosen=[];
+  for(const hit of hits)if(!chosen.some(h=>h.start<hit.end&&hit.start<h.end))chosen.push(hit);
+  const result=new Map();
+  for(const hit of chosen.sort((a,b)=>a.start-b.start))if(hit.row&&graph.rows.has(hit.row.id))result.set(hit.row.id,hit.row);
+  return [...result.values()];
+}
+
+// Search only directed asserted "consequence" edges. Bounded breadth-first
+// traversal, no association hops and no synthetic transitive edge.
+function routeBetween(graph,sourceRows,start,target){
+  const queue=[{id:start.id,path:[]}],visited=new Set([start.id]);
+  for(let i=0;i<queue.length;i++){
+    const {id,path}=queue[i];
+    if(path.length>=4)continue;
+    const from=graph.rows.get(id);
+    const ordered=(graph.edges.get(id)||[]).filter(edge=>edge.label==='后续')
+      .sort((a,b)=>Number(b.row.id===target.id)-Number(a.row.id===target.id)||sourceRows[b.source].floor-sourceRows[a.source].floor||a.row.id.localeCompare(b.row.id));
+    for(const edge of ordered.slice(0,24)){
+      const next=edge.row.id;
+      if(visited.has(next))continue;
+      const chain=[...path,evidence(from,edge,sourceRows)];
+      if(next===target.id)return chain;
+      if(visited.size>=128)continue;
+      visited.add(next);queue.push({id:next,path:chain});
+    }
+  }
+  return [];
+}
+
+export function planCausalContinuity(entities,sourceRows,categories,query,primary=query){
+  if(!sourceRows||!query)return {path:null,local:[]};
+  const graph=causalGraph(entities,sourceRows,categories);
+  const seeds=causalSeeds(graph,primary);
+  let path=null;
+  if(seeds.length===2){
+    const [a,b]=seeds,forward=routeBetween(graph,sourceRows,a,b),backward=routeBetween(graph,sourceRows,b,a);
+    if(forward.length||backward.length){
+      const both=forward.length>0&&backward.length>0;
+      path={kind:both?'bidirectional':'directed',edges:[...forward,...backward],
+        fromId:forward.length?a.id:b.id,toId:forward.length?b.id:a.id,
+        forwardCount:forward.length,backwardCount:backward.length};
+    }
+  }
+  return {path,local:planCausalRecall(entities,sourceRows,categories,query,graph)};
+}
+
 // Up to three unambiguous exact titles, two causal hops, eight edges.
 // Association can be displayed but never expanded into a causal chain.
-export function planCausalRecall(entities,sourceRows,categories,query){
+export function planCausalRecall(entities,sourceRows,categories,query,preparedGraph){
   if(!sourceRows||!query)return [];
-  const {rows,names,edges}=causalGraph(entities,sourceRows,categories);
-  const text=norm(query);
-  const matches=[...names].filter(([key,row])=>row&&rows.has(row.id)&&text.includes(key))
-    .sort((a,b)=>b[0].length-a[0].length||text.lastIndexOf(b[0])-text.lastIndexOf(a[0]));
-  const seeds=[];
-  for(const [key,row] of matches){
-    if(seeds.length>=3)break;
-    if(!seeds.some(s=>s.key.includes(key)))seeds.push({key,row});
-  }
-  const queue=seeds.map(({row})=>({row,depth:0})),visited=new Set(queue.map(v=>v.row.id));
+  const {rows,names,edges}=preparedGraph||causalGraph(entities,sourceRows,categories);
+  const seeds=causalSeeds({rows,names,edges},query).slice(0,3);
+  const queue=seeds.map(row=>({row,depth:0})),visited=new Set(queue.map(v=>v.row.id));
   const result=[],seen=new Set();
   for(let i=0;i<queue.length&&result.length<8;i++){
     const {row,depth}=queue[i];
