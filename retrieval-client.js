@@ -3,13 +3,15 @@ import { clearIndex } from './index-store.js?v=4.8.0-rc.12';
 import {
   RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS, RETRIEVAL_MAX_PAGES,
   addStats, corpusStats, documentBlocks, projectionSize, queryTerms, streamScores, topCandidates, yieldRetrieval,
-} from './retrieval-blocks.js';
+} from './retrieval-blocks.js?v=4.8.0-rc.23';
 
 export { RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS };
 
 export function createRetrieval() {
   let worker, pending, active, clearing;
   let sequence = 0, retryAt = 0, failures = 0, fallbacks = 0, invalidSnapshots = 0, lastMs = 0;
+  let lastStream = null;
+  const streamMetrics = value => {lastStream=value;};
   let warmed = { documents: 0, blocks: 0, reused: 0, peakChars: 0 };
 
   function reset() {
@@ -43,7 +45,7 @@ export function createRetrieval() {
     if (worker) return worker;
     if (Date.now() < retryAt || typeof Worker === 'undefined') return null;
     try {
-      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0-rc.16', import.meta.url), { type: 'module' });
+      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0-rc.23', import.meta.url), { type: 'module' });
       worker = candidate;
       candidate.onmessage = ({ data }) => {
         const request = pending;
@@ -81,11 +83,14 @@ export function createRetrieval() {
     });
   }
 
-  async function task(background, guard, execute) {
+  async function task(background, guard, execute, signal) {
+    if(signal?.aborted)return null;
     if (background && active) return null;
     if (active) reset();
     const ticket = {};
     active = ticket;
+    const abort=()=>{if(active===ticket)stop();};
+    signal?.addEventListener("abort",abort,{once:true});
     const began = Date.now();
     const check = () => {
       if (active !== ticket) throw Error('检索已被更新任务替代');
@@ -96,6 +101,7 @@ export function createRetrieval() {
       check();
       return await execute(check);
     } finally {
+      signal?.removeEventListener("abort",abort);
       if (active === ticket) {
         active = undefined;
         lastMs = Date.now() - began;
@@ -156,7 +162,7 @@ export function createRetrieval() {
       }
       const resultScores = new Array(docs.length).fill(0);
       let index = 0;
-      await streamScores(() => docs, query, check, (_id, value) => { resultScores[index++] = value; });
+      await streamScores(() => docs, query, check, (_id, value) => { resultScores[index++] = value; }, undefined, {onMetrics:streamMetrics});
       return resultScores;
     });
   }
@@ -194,7 +200,7 @@ export function createRetrieval() {
       } finally {
         if (!committed) await send({ ...header, type: 'abandon' });
       }
-    }));
+    }), hooks.signal);
   }
 
   const warm = (docs, scope, _store, guard) => warmBlocks(docs, scope, guard);
@@ -216,7 +222,7 @@ export function createRetrieval() {
     return task(false, guard, async check => {
       fallbacks++;
       const top = topCandidates(limit);
-      const documents = await streamScores(source, query, check, top.add, hooks.yield);
+      const documents = await streamScores(source, query, check, top.add, hooks.yield, {onMetrics:streamMetrics});
       return { matches: top.matches, documents };
     });
   }
@@ -233,6 +239,7 @@ export function createRetrieval() {
   async function clear(scope) {
     stop();
     retryAt = 0;
+    lastStream=null;
     warmed = { documents: 0, blocks: 0, reused: 0, peakChars: 0 };
     const previous = clearing;
     const task = Promise.resolve(previous).then(() => clearIndex(scope));
@@ -244,8 +251,8 @@ export function createRetrieval() {
   function info() {
     const status = worker ? '运行中' : Date.now() < retryAt ? '冷却中' : '未启动';
     return '后台线程：' + status + '；故障 ' + failures + ' 次；本地回退 ' + fallbacks + ' 次；异常索引 ' + invalidSnapshots + ' 次；最近检索 ' +
-      lastMs + 'ms；已提交 ' + warmed.blocks + ' 块 / ' + warmed.documents + ' 文档，复用 ' + warmed.reused + ' 块';
+      lastMs + 'ms；已提交 ' + warmed.blocks + ' 块 / ' + warmed.documents + ' 文档，复用 ' + warmed.reused + ' 块' + (lastStream?'；最近流式检索 '+lastStream.passes+' 遍 / 估算保留 '+lastStream.peakBytes+' 字节':'');
   }
 
-  return { scores, warm, warmBlocks, top, topBlocks, inspect, stop, clear, info, metrics: () => ({ ...warmed, failures, fallbacks, invalidSnapshots, lastMs }) };
+  return { scores, warm, warmBlocks, top, topBlocks, inspect, stop, clear, info, metrics: () => ({ ...warmed, failures, fallbacks, invalidSnapshots, lastMs, lastStream }) };
 }

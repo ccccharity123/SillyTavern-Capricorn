@@ -3,6 +3,7 @@ import { lexicalTokens } from './hybrid.js';
 
 export const RETRIEVAL_BLOCK_DOCS = 128;
 export const RETRIEVAL_BLOCK_CHARS = 65536;
+export const RETRIEVAL_COMPACT_BYTES = 4 * 1024 * 1024;
 export const RETRIEVAL_MAX_PAGES = 16384;
 export const RETRIEVAL_MAX_CANDIDATES = 1024;
 export const yieldRetrieval = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -33,16 +34,44 @@ export async function* documentBlocks(source, check) {
 
 export const queryTerms = query => [...new Set(lexicalTokens(query))];
 
-export async function readBags(block, previous = [], terms = [], check = () => {}) {
+// One scope, exact text identity, bounded estimated memory. Never keep partial oversized bags.
+export function createBagCache({maxBytes=2*1024*1024,maxDocs=512}={}) {
+  const entries=new Map();
+  let scope,bytes=0,hits=0;
+  function remove(id){const entry=entries.get(id);if(entry){bytes-=entry.bytes;entries.delete(id);}}
+  function clear(){entries.clear();bytes=0;scope=undefined;}
+  return {
+    activate(next){if(scope!==next){clear();scope=next;}},
+    clear,
+    get(doc){
+      const entry=entries.get(doc.id);
+      if(!entry)return;
+      if(entry.bag.search!==doc.search){remove(doc.id);return;}
+      entries.delete(doc.id);entries.set(doc.id,entry);hits++;return entry.bag;
+    },
+    set(bag){
+      remove(bag.id);
+      if(projectionSize(bag)>RETRIEVAL_BLOCK_CHARS)return;
+      let size=128+2*projectionSize(bag);
+      for(const term of bag.f.keys())size+=64+2*term.length;
+      if(size>maxBytes||maxDocs<1)return;
+      while(entries.size&&(entries.size>=maxDocs||bytes+size>maxBytes))remove(entries.keys().next().value);
+      entries.set(bag.id,{bag,bytes:size});bytes+=size;
+    },
+    metrics:()=>({documents:entries.size,bytes,hits}),
+  };
+}
+
+export async function readBags(block, previous = [], terms = [], check = () => {}, cache) {
   const cached = new Map(previous.map(doc => [doc.id, doc]));
   const bags = [];
   for (const doc of block) {
-    const prior = cached.get(doc.id);
+    const oversized = projectionSize(doc) > RETRIEVAL_BLOCK_CHARS;
+    const prior = oversized ? undefined : (cache?.get(doc) || cached.get(doc.id));
     if (prior?.search === doc.search && prior.f instanceof Map && Number.isSafeInteger(prior.n)) {
       bags.push(prior);
       continue;
     }
-    const oversized = projectionSize(doc) > RETRIEVAL_BLOCK_CHARS;
     const needed = oversized ? new Set(terms) : null;
     const f = new Map();
     let n = 0;
@@ -54,7 +83,9 @@ export async function readBags(block, previous = [], terms = [], check = () => {
         check();
       }
     }
-    bags.push({ ...doc, f, n });
+    const bag={ ...doc, f, n };
+    if(!oversized)cache?.set(bag);
+    bags.push(bag);
   }
   return bags;
 }
@@ -111,24 +142,56 @@ export function topCandidates(limit) {
   };
 }
 
-export async function streamScores(source, query, check, consume, onBlock) {
+export async function streamScores(source, query, check, consume, onBlock, {
+  maxBytes=RETRIEVAL_COMPACT_BYTES,onMetrics,
+}={}) {
   const terms = queryTerms(query);
   const stats = corpusStats(terms);
-  async function visit(source, callback) {
-    for await (const block of documentBlocks(source, check)) {
+  let retained=terms.length?[]:null, bytes=0, peakBytes=0;
+  const pause=async()=>{if(onBlock)await onBlock();else await yieldRetrieval();check();};
+  async function visit(callback) {
+    for await (const block of documentBlocks(source(), check)) {
       const bags = await readBags(block, [], terms, check);
       callback(bags);
-      if (onBlock) await onBlock();
-      else await yieldRetrieval();
-      check();
+      await pause();
     }
   }
-  await visit(source(), bags => addStats(stats, blockStats(bags, terms)));
+  await visit(bags=>{
+    addStats(stats,blockStats(bags,terms));
+    if(!retained)return;
+    for(const {id,n,f} of bags){
+      const pairs=[];
+      let size=96+id.length*2;
+      for(let i=0;i<terms.length;i++) {
+        const count=f.get(terms[i]);
+        if(count){size+=16;if(bytes+size>maxBytes)break;pairs.push(i,count);}
+      }
+      if(bytes+size>maxBytes){retained=null;bytes=0;break;}
+      retained.push({id,n,pairs});bytes+=size;peakBytes=Math.max(peakBytes,bytes);
+    }
+  });
+  let passes=1;
   if (terms.length) {
-    const score = blockScorer(terms, stats);
-    await visit(source(), bags => {
-      for (const bag of bags) consume(bag.id, score(bag));
-    });
+    if(retained){
+      const avg=stats.tokens/Math.max(1,stats.documents)||1;
+      const inverse=stats.frequency.map(df=>Math.log(1+(stats.documents-df+.5)/(df+.5)));
+      for(let i=0;i<retained.length;i++){
+        const {id,n,pairs}=retained[i];
+        let score=0;
+        for(let j=0;j<pairs.length;j+=2){
+          const count=pairs[j+1];
+          score+=inverse[pairs[j]]*count*2.2/(count+1.2*(.25+.75*n/avg));
+        }
+        consume(id,score);
+        if((i+1)%RETRIEVAL_BLOCK_DOCS===0)await pause();
+      }
+    }else{
+      passes=2;
+      const score=blockScorer(terms,stats);
+      await visit(bags=>{for(const bag of bags)consume(bag.id,score(bag));});
+    }
   }
+  check();
+  onMetrics?.({documents:stats.documents,passes,peakBytes});
   return stats.documents;
 }

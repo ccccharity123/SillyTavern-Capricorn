@@ -4,7 +4,7 @@ export class RecallTimeout extends Error {
 }
 export async function boundedRecall(run,{ms=1800,guard=()=>{},cancel=()=>{},clock=()=>globalThis.performance?.now?.()??Date.now()}={}){
   const start=clock();let expired=false,timer;
-  const expire=()=>{if(!expired){expired=true;cancel();}return new RecallTimeout();};
+  const expire=()=>{if(!expired){expired=true;try{cancel();}catch{/* Cancellation errors must not prevent timeout. */}}return new RecallTimeout();};
   const check=()=>{guard();if(expired||clock()-start>=ms)throw expire();};
   try{
     const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(expire()),ms);});

@@ -20,7 +20,7 @@ import { hasOwn } from './compat.js';
 import { icon } from './icons.js';
 import { uiAlert, uiConfirm, uiPrompt, uiToast } from './ui-dialog.js';
 import { mountSelects } from './ui-select.js';
-import {boundedRecall,RecallTimeout} from './recall-deadline.js';
+import {boundedRecall,RecallTimeout} from './recall-deadline.js?v=4.8.0-rc.23';
 import {createVectorHealth} from './vector-health.js';
 import {createVectorLane} from './vector-lane.js';
 import {createMigration,embedBatch,vectorScope} from './migration.js';
@@ -36,7 +36,7 @@ import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
 import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.22';
-import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.16';
+import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.23';
 import {unified} from './unified.js?v=4.8.0-rc.22';
 import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.0-rc.22';
 import {table,traces,fuzzy} from './traces.js';
@@ -827,11 +827,14 @@ export async function startMemory(shared) {
       const candidateToken=warmCorpusRevision?indexRevision(view,cfg):null;
       guard();
       if(candidateToken&&candidateToken===warmCorpusRevision){warmKey=key;warmStatus='记忆内容无变化，复用已建索引';return;}
-      const {docs,corpus}=recallInputs([],view,rows,{...cfg,summaryMode:'unified'},cfg.weaveBudget);
+      // Small corpora use exact on-demand lexical bags; their persisted shards are never queried.
+      if(Object.keys(rows).length+view.activeDossiers(rows).length<shardThreshold&&view.summaryStats().estimate<1024*1024){
+        warmKey=key;warmCorpusRevision=null;warmStatus='小语料按需缓存，不写分片';return;
+      }
+      const {corpus}=recallInputs([],view,rows,{...cfg,summaryMode:'unified'},cfg.weaveBudget);
       const token=corpus?indexRevision(view,cfg):null;
       if(corpus&&!token){warmKey=key;warmStatus='宿主消息版本不可用：按需分片检索';return;}
-      const result=corpus?await retrieval.warmBlocks(corpus.documents(),id,guard,token,task):
-        await retrieval.warm(docs,id,lexicalStore,guard);
+      const result=corpus?await retrieval.warmBlocks(corpus.documents(),id,guard,token,task):null;
       guard();if(result){warmKey=key;warmCorpusRevision=token;}else warmRetryAt=Date.now()+30000;warmStatus=result?'本地索引已预热':'后台线程不可用：按需检索';
     }catch{warmRetryAt=Date.now()+3000;warmStatus='预热让位或已过期';}finally{warming=false;}};
     if(shared.maintenance){
@@ -1837,7 +1840,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.8</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.9</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};

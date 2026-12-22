@@ -1,7 +1,7 @@
 import {
   RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS, RETRIEVAL_MAX_PAGES,
-  addStats, blockScorer, blockStats, corpusStats, projectionSize, queryTerms, readBags, topCandidates,
-} from './retrieval-blocks.js';
+  addStats, blockScorer, blockStats, corpusStats, createBagCache, projectionSize, queryTerms, readBags, topCandidates,
+} from './retrieval-blocks.js?v=4.8.0-rc.23';
 import { createShardStore } from './shard-store.js?v=4.8.0-rc.12';
 
 function validPage(bags) {
@@ -43,7 +43,8 @@ function validateBlock(block) {
 }
 
 export function createRetrievalWorker(store = createShardStore(), progress = () => {}) {
-  let staging, transientScope, transient = [];
+  let staging;
+  const transient=createBagCache();
   const same = (bags, block) => bags.length === block.length &&
     bags.every((bag, index) => bag.id === block[index].id && bag.search === block[index].search);
 
@@ -157,10 +158,10 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
       case 'inspect':
         return inspect(message);
       case 'top':
-        transient = [];
+        transient.clear();
         return top(message);
       case 'begin': {
-        transient = [];
+        transient.clear();
         const previous = await store.stage(scope, generation);
         if (previous === false) return false;
         staging = { scope, generation, previous, snapshot: { revision, generation, pages: [], documents: 0, tokens: 0, directory: new Map(), directorySize: 0 } };
@@ -201,14 +202,13 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
       case 'stats':
       case 'scores': {
         validateBlock(block);
-        if (transientScope !== scope) transient = [];
-        transientScope = scope;
-        transient = await readBags(block, transient, message.terms);
-        if (type === 'stats') return blockStats(transient, message.terms);
-        return transient.map(blockScorer(message.terms, message.stats));
+        transient.activate(scope);
+        const bags=await readBags(block, [], message.terms, undefined, transient);
+        if (type === 'stats') return blockStats(bags, message.terms);
+        return bags.map(blockScorer(message.terms, message.stats));
       }
       case 'release':
-        transient = [];
+        // Keep bounded complete bags for the next query in this scope.
         return true;
       default:
         throw Error('未知检索操作');
