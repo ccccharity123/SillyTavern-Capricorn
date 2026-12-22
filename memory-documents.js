@@ -2,7 +2,7 @@ import {castSelection,castDirect} from './cast-network.js?v=4.8.0-rc.9';
 import {summaryImportance,priorityEnabled} from './memory-priority.js?v=4.8.0-rc.8';
 import { hasOwn } from './compat.js';
 import {chapterSize,chapterGroups,chapterDocument} from './layers.js?v=4.8.0-rc.13';
-import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.13';
+import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.17';
 
 const candidateChars = 512 * 1024;
 const candidateCount = 512;
@@ -50,7 +50,7 @@ export function createDocumentCorpus(rows, entities, options = {}) {
     for (const row of entityRows.values()) yield entityScene(row);
   }
 
-  function candidates(ranks, scene, echo, anchor) {
+  function candidates(ranks, scene, echo, anchor, references=[]) {
     const chosen = new Map();
     let used = 0;
     const add = (doc, maxChars=candidateChars) => {
@@ -73,9 +73,12 @@ export function createDocumentCorpus(rows, entities, options = {}) {
       chosen.set(doc.id, doc);
       used += doc.search.length + doc.line.length;
     };
+    // Exact locators bypass saturated lexical ranks, but remain bounded by the candidate ceiling.
+    const referenceShare=Math.floor(candidateChars*.35/Math.max(1,references.length));
+    for(const id of references)add(resolve(id),Math.min(candidateChars*.35,used+referenceShare));
     // First protect the verified historical anchor and recent context.
-    if(anchor)add(resolve(anchor),candidateChars*.25);
-    for (const key of recent) add(summary(key),candidateChars*.4);
+    if(anchor)add(resolve(anchor),candidateChars*.45);
+    for (const key of recent) add(summary(key),candidateChars*.5);
     // Give pins and explicitly mentioned entities a bounded reservation.
     const reserved=candidateChars*.55;
     for (let i=entries.length-1;i>=0;i--) {
@@ -96,20 +99,34 @@ export function createDocumentCorpus(rows, entities, options = {}) {
       }
     }
     const mentioned = scene.query.normalize('NFKC').toLowerCase();
-    for (const row of entityRows.values()) {
-      if (chosen.size >= 128 || used >= reserved) break;
-      if(cast?castDirect({key:row.id,...entityScene(row)},options.castNetwork,cast.focus,scene.query):entityScene(row).names.some(name=>mentioned.includes(name)))add(entity(row),reserved);
-    }
-    // Leave space for current thread states before adding ordinary rank hits.
+    // Reserve explicitly named/ranked threads ahead of broad participant matches.
     const threadLimit=candidateChars*.65;
+    const orderedRanks=[...ranks].filter(([,score])=>score>0).sort((a,b)=>b[1]-a[1]);
     for (const row of entityRows.values()) {
-      if (chosen.size >= 160 || used >= threadLimit) break;
-      if (row.kind === '伏笔') add(entity(row),threadLimit);
+      if (chosen.size >= 144 || used >= threadLimit) break;
+      if (row.kind === '伏笔'&&mentioned.includes(String(row.title).normalize('NFKC').toLowerCase())) add(entity(row),threadLimit);
+    }
+    for(const [id] of orderedRanks){
+      if(chosen.size>=160||used>=threadLimit)break;
+      if(id.startsWith('e:')&&entityRows.get(id.slice(2))?.kind==='伏笔')add(resolve(id),threadLimit);
+    }
+    for(const id of Object.keys(echo||{})){
+      if(chosen.size>=160||used>=threadLimit)break;
+      if(id.startsWith('e:')&&entityRows.get(id.slice(2))?.kind==='伏笔')add(resolve(id),threadLimit);
+    }
+    // Preserve ordinary entity space as well; fill unused room with thread state.
+    for (const row of entityRows.values()) {
+      if (chosen.size >= 176 || used >= candidateChars*.72) break;
+      if(cast?castDirect({key:row.id,...entityScene(row)},options.castNetwork,cast.focus,scene.query):entityScene(row).names.some(name=>mentioned.includes(name)))add(entity(row),candidateChars*.72);
+    }
+    for (const row of entityRows.values()) {
+      if (chosen.size >= 192 || used >= candidateChars*.74) break;
+      if (row.kind === '伏笔') add(entity(row),candidateChars*.74);
     }
     // Relevant high-priority summaries get a small bounded reservation, never
     // a global recall of old unrelated facts. Normal ranks still retain room.
     if(enablePriority){
-      const ranked=[...ranks].filter(([,score])=>score>0).sort((a,b)=>b[1]-a[1]).slice(0,24);
+      const ranked=orderedRanks.slice(0,24);
       let protectedCount=0;
       for(const [id] of ranked){
         if(protectedCount>=8||used>=candidateChars*.78)break;
@@ -118,7 +135,7 @@ export function createDocumentCorpus(rows, entities, options = {}) {
         if(chosen.size>before)protectedCount++;
       }
     }
-    for (const id of ranks.keys()) add(resolve(id));
+    for (const [id] of orderedRanks) add(resolve(id));
     for (const id of Object.keys(echo || {})) add(resolve(id));
     // Fill unused room with excluded stars and related records.
     for (const key in options.meta) {

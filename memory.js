@@ -1,3 +1,4 @@
+import {locateHistory} from './history-recall.js?v=4.8.0-rc.17';
 import {inspectMemoryHealth,checkpointHealth,storageHealth} from './memory-health.js?v=4.8.0-rc.16';
 import {createCheckpointThrottle} from './memory-checkpoints.js?v=4.8.0-rc.15';
 import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
@@ -24,13 +25,13 @@ import {routeMemoryFromStats} from './memory-route.js?v=4.8.0-rc.13';
 import {createMemoryData} from './memory-data.js?v=4.8.0-rc.13';
 import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.16';
 import {appendMemoryProvenance} from './memory-provenance.js';
-import {sceneQuery} from './scene.js';
-import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.5';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.13';
+import {sceneQuery} from './scene.js?v=4.8.0-rc.17';
+import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.17';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.17';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.13';
+import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.17';
 import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.16';
 import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
@@ -270,10 +271,11 @@ export async function startMemory(shared) {
     guard();
     const sameScope=state.echoScope===scope;
     const echo=sameScope?state.echo:{};
-    const candidates=corpus?corpus.candidates(recall.scores,scene,echo,recall.anchor):docs;
+    const location=locateHistory(rows,scene.user);
+    const candidates=corpus?corpus.candidates(recall.scores,scene,echo,recall.anchor,location.ids):docs;
     const scores=corpus?candidates.map(doc=>recall.scores.get(doc.id)||0):recall.scores;
     const query=['expanded','deep'].includes(recall.stage)?scene.expanded:scene.primary;
-    const budgetPlan=planHybridBudget(budget,query,options.adaptive,{...recall,mode:cfg.weaveMode,cue:scene.cue});
+    const budgetPlan=planHybridBudget(budget,query,options.adaptive,{...recall,historyLocation:location,mode:cfg.weaveMode,cue:scene.cue});
     const limit=budgetPlan.budget;
     const requestedActor=cfg.weaveMode==='archive'?'':activeViewpoint(scope,type);
     const actor=options.castNetwork?.canonical.get(requestedActor.normalize('NFKC').toLowerCase())===null?'':requestedActor;
@@ -281,7 +283,7 @@ export async function startMemory(shared) {
     const roleCost=perspective.content?cost('\n\n'+perspective.content):0;
     const result=hybrid(rows,entities,query,{
       ...options, budget:limit-roleCost, adaptive:false,
-      docs:candidates, scores, sceneHints:scene.hints, recallAnchor:recall.anchor, primaryQuery:scene.primary, castQuery:scene.castQuery, lexicalStore,
+      docs:candidates, scores, sceneHints:scene.hints, recallAnchor:recall.anchor, historyReferences:location.ids, historyLocation:location, primaryQuery:scene.primary, castQuery:scene.castQuery, lexicalStore,
       echo, advance:!sameScope||state.echoTurn!==visible,
       vectorRank:cfg.vectorEnabled&&vectorHealth.ready({...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})?(ranked,query)=>vector.rank(ranked,query,{...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''},scope):null,
     });
@@ -301,7 +303,7 @@ export async function startMemory(shared) {
     }
     const content=[result.content,perspective.content].filter(Boolean).join('\n\n');
     return {
-      ...result, estimate:cost(content), budget:limit, budgetReason:budgetPlan.reason, budgetCeiling:budgetPlan.ceiling, recallStage:recall.stage, recallConfidence:recall.confidence, knowledgeSources,
+      ...result, estimate:cost(content), budget:limit, budgetReason:budgetPlan.reason, budgetCeiling:budgetPlan.ceiling, recallStage:recall.stage, recallConfidence:recall.confidence, historyLocation:location, knowledgeSources,
       content,
       selected:[...new Set([...result.selected,...perspective.selected])],
       viewpoint:perspective.content?actor:'',
@@ -1771,7 +1773,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.2</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.3</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1864,6 +1866,7 @@ export async function startMemory(shared) {
       '剧情因果证据':prepared?.causalCount??0,
       '本轮记忆核对提示':prepared?.conflictCount??0,
       '重点摘要召回':prepared?.priorityCount??0,
+      '明确历史定位':prepared?.historyLocation?.requested?('定位 '+prepared.historyLocation.matched+'/'+prepared.historyLocation.requested+' / 注入 '+prepared.historyReferenceCount+' 条 / 未覆盖候选 '+prepared.historyLocation.omitted):'暂无',
       '分级摘录':prepared?.compressedCount??0,
       '人物参与关联':prepared?.castCount??0,
       '角色视角':prepared?.viewpoint?`${prepared.viewpoint} · ${prepared.viewpointCount} 条认知`:'公开认知',

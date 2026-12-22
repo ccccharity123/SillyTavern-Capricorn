@@ -1,5 +1,5 @@
 import { lastItem } from './compat.js';
-import { tokenize } from './hybrid.js?v=4.8.0-rc.5';
+import { tokenize } from './hybrid.js?v=4.8.0-rc.17';
 
 const keywords = terms => [...new Set(terms)]
   .filter(word => /\p{Script=Han}/u.test(word) ? word.length >= 2 : word.length >= 3);
@@ -61,7 +61,7 @@ async function rankScene(scene, rank) {
   // For a bare name, prefer a historical hit with additional scene evidence.
   const nameTerms = new Set(tokenize([primary, ...hints].join(' ')));
   const contextWords = keywords(tokenize(expanded)).filter(word => !nameTerms.has(word));
-  const contextual = scene.nameOnly && expandedMatches.map(({ doc }) => doc).find(doc => {
+  const contextual = scene.nameOnly && !scene.ambiguousNameOnly && expandedMatches.map(({ doc }) => doc).find(doc => {
     if (!history(doc)) return false;
     const text = doc.search.normalize('NFKC').toLowerCase();
     return hints.some(name => text.includes(name)) && contextWords.filter(word => text.includes(word)).length >= 2;

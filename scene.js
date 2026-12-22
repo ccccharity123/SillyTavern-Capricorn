@@ -27,7 +27,7 @@ export function sceneQuery(chat, docs) {
 
   const names = new Set();
   const aliases = new Map();
-  const canonical = new Set();
+  const canonical = new Map();
   for (const doc of docs) {
     for (const name of doc.names || []) {
       const key = normalize(name);
@@ -36,17 +36,46 @@ export function sceneQuery(chat, docs) {
     if (!doc.actor) continue;
     const name = normalize(String(doc.actor.name ?? '').trim());
     if (!name) continue;
-    canonical.add(name);
+    const identity=doc.actor.id??doc.id??doc;
+    if(!canonical.has(name))canonical.set(name,new Set());
+    canonical.get(name).add(identity);
     for (const alias of (doc.actor.aliases || [])) {
       const key = normalize(String(alias).trim());
       if (key.length < 2 || key.length > 40 || key === name || !mentioned(key)) continue;
-      if (!aliases.has(key)) aliases.set(key, new Set());
-      aliases.get(key).add(name);
+      if (!aliases.has(key)) aliases.set(key, new Map());
+      aliases.get(key).set(identity,name);
     }
   }
-  const explicit = [...names].filter(name => normalizedUser.includes(name));
+  const actorTokens=new Set([...canonical.keys(),...aliases.keys()].filter(key=>names.has(key)));
+  // Apply word boundaries and longest overlapping actor labels. A Latin
+  // nickname "Ann" must not activate inside "Anna".
+  function matchingNames(text){
+    const hits=[];
+    const positions=(key,visit)=>{
+      let at=text.indexOf(key),n=0;
+      while(at>=0&&n++<12){
+        const end=at+key.length;
+        if(!(/^[a-z0-9]/u.test(key)&&/[a-z0-9]/u.test(text[at-1]||''))&&
+           !(/[a-z0-9]$/u.test(key)&&/[a-z0-9]/u.test(text[end]||'')))visit(at,end);
+        at=text.indexOf(key,at+1);
+      }
+    };
+    for(const key of actorTokens)positions(key,(start,end)=>hits.push({key,start,end}));
+    hits.sort((a,b)=>b.key.length-a.key.length||b.start-a.start);
+    const selected=[];
+    for(const hit of hits)if(!selected.some(h=>h.start<hit.end&&hit.start<h.end))selected.push(hit);
+    const result=new Set(selected.map(h=>h.key));
+    for(const key of names)if(!actorTokens.has(key))positions(key,()=>result.add(key));
+    return [...result];
+  }
+  const explicit=matchingNames(normalizedUser);
+  const ambiguousNames=explicit.filter(key=>{
+    if(canonical.has(key))return canonical.get(key).size>1;
+    const mapped=aliases.get(key);
+    return mapped?.size>1||mapped?.size===1&&canonical.get([...mapped.values()][0])?.size>1;
+  });
   const active = short && explicit.length === 0
-    ? [...names]
+    ? matchingNames(normalizedContext)
       .map(name => [name, normalizedContext.lastIndexOf(name)])
       .filter(([, index]) => index >= 0)
       .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)
@@ -55,7 +84,8 @@ export function sceneQuery(chat, docs) {
   const hints = explicit.length ? explicit : active;
   const officialNames = candidates => [...new Set(candidates.flatMap(alias => {
     const mapped = aliases.get(alias);
-    return !canonical.has(alias) && mapped?.size === 1 ? [...mapped] : [];
+    const target=mapped?.size===1?[...mapped.values()][0]:null;
+    return !canonical.has(alias)&&target&&canonical.get(target)?.size===1?[target]:[];
   }))].slice(0, 3);
   const named = officialNames(explicit).filter(name => name && !normalizedUser.includes(name));
   const primary = [tail(latest?.text || '', 1200), ...named].filter(Boolean).join('\n');
@@ -65,9 +95,10 @@ export function sceneQuery(chat, docs) {
   const expanded = [primary, ...expansionNames, context].filter(Boolean).join('\n');
   const aliasOnly = normalizedUser.replace(/[\s\p{P}\p{S}]+$/gu, '').replace(/[呢吗吧呀啊么]$/u, '');
   return {
-    query: expanded, primary, expanded, context, hints, short,
+    query: expanded, primary, expanded, context, hints, short, user,
     directNames: short ? officialNames([aliasOnly]) : [],
-    nameOnly: short && names.has(aliasOnly),
+    nameOnly: short && explicit.includes(aliasOnly),
+    ambiguousNameOnly: short && ambiguousNames.includes(aliasOnly),
     cue: short && cue.test(normalizedUser.replace(/[\s\p{P}\p{S}]/gu, '')),
   };
 }
