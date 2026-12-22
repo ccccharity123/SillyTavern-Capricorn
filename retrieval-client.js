@@ -1,5 +1,5 @@
 import { bm25 } from './hybrid.js';
-import { clearIndex } from './index-store.js';
+import { clearIndex } from './index-store.js?v=4.8.0-rc.12';
 import {
   RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS, RETRIEVAL_MAX_PAGES,
   addStats, corpusStats, documentBlocks, projectionSize, queryTerms, streamScores, topCandidates, yieldRetrieval,
@@ -9,7 +9,7 @@ export { RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS };
 
 export function createRetrieval() {
   let worker, pending, active, clearing;
-  let sequence = 0, retryAt = 0, failures = 0, fallbacks = 0, lastMs = 0;
+  let sequence = 0, retryAt = 0, failures = 0, fallbacks = 0, invalidSnapshots = 0, lastMs = 0;
   let warmed = { documents: 0, blocks: 0, reused: 0, peakChars: 0 };
 
   function reset() {
@@ -43,7 +43,7 @@ export function createRetrieval() {
     if (worker) return worker;
     if (Date.now() < retryAt || typeof Worker === 'undefined') return null;
     try {
-      const candidate = new Worker(new URL('./retrieval-worker.js', import.meta.url), { type: 'module' });
+      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0-rc.12', import.meta.url), { type: 'module' });
       worker = candidate;
       candidate.onmessage = ({ data }) => {
         const request = pending;
@@ -203,6 +203,7 @@ export function createRetrieval() {
     return task(false, guard, check => inWorker(check, async send => {
       const result = await send({ type: 'top', query, scope, revision, limit });
       if (result === null) return null;
+      if(result?.invalid===true){invalidSnapshots++;return null;}
       if (result.revision !== revision || !Number.isSafeInteger(result.documents) || !Array.isArray(result.matches) ||
           !result.matches.every(match => typeof match.id === 'string' && Number.isFinite(match.score))) {
         throw Error('无效检索结果');
@@ -233,9 +234,9 @@ export function createRetrieval() {
 
   function info() {
     const status = worker ? '运行中' : Date.now() < retryAt ? '冷却中' : '未启动';
-    return '后台线程：' + status + '；故障 ' + failures + ' 次；本地回退 ' + fallbacks + ' 次；最近检索 ' +
+    return '后台线程：' + status + '；故障 ' + failures + ' 次；本地回退 ' + fallbacks + ' 次；异常索引 ' + invalidSnapshots + ' 次；最近检索 ' +
       lastMs + 'ms；已提交 ' + warmed.blocks + ' 块 / ' + warmed.documents + ' 文档，复用 ' + warmed.reused + ' 块';
   }
 
-  return { scores, warm, warmBlocks, top, topBlocks, stop, clear, info, metrics: () => ({ ...warmed, failures, fallbacks, lastMs }) };
+  return { scores, warm, warmBlocks, top, topBlocks, stop, clear, info, metrics: () => ({ ...warmed, failures, fallbacks, invalidSnapshots, lastMs }) };
 }

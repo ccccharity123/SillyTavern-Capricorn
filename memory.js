@@ -5,6 +5,7 @@ import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.6'
 import {chapterGroups} from './layers.js?v=4.8.0-rc.5';
 import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
 import { sameSources, createScanRetry, auditMemory, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
+import {createReviewCheckpoint,recoverReviewCheckpoints} from './review-checkpoint.js?v=4.8.0-rc.12';
 import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
 import { stripTheater } from './legacy-content.js';
 import { hasOwn } from './compat.js';
@@ -27,7 +28,7 @@ import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
 import {hybrid,hybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.9';
-import {createRetrieval} from './retrieval-client.js';
+import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.12';
 import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
 import {table,traces,fuzzy} from './traces.js';
@@ -122,6 +123,19 @@ export async function startMemory(shared) {
   const state = { busy:false, open:false, queue:[], seen:new Set(), deferred:new Map(), stability:new Map(), current:'', root:null, style:null, disposed:false };
   hostWindow[KEY] = state;
   const $ = (s,root=hostDocument)=>root?.querySelector(s);
+  const drafts=createReviewCheckpoint(()=>hostWindow.localStorage);
+  let draftStatus='等待聊天',draftRestoreVersion,flushReviewDraft;
+  function persistReview(candidate){
+    const ok=drafts.save(candidate);
+    draftStatus=ok?'本地检查点已保存':'本地检查点保存失败（当前会话仍保留）';
+    return ok;
+  }
+  function removeReview(candidate){
+    if(!drafts.remove(candidate.chat,candidate.key))draftStatus='检查点清理失败（已归档或拒绝项不会自动恢复）';
+  }
+  const flushDraft=()=>flushReviewDraft?.();
+  hostWindow.addEventListener?.('pagehide',flushDraft);
+
   const api = helperApi(window,hostWindow);
   const vectorLane=createVectorLane();const vectorStore=createVectorStore();const vectorHealth=createVectorHealth(embedBatch);const vector=createVector(vectorStore,vectorLane,()=>Date.now(),vectorHealth.request);const migration=createMigration(vectorStore,vectorHealth.request,()=>Date.now(),vectorLane);let migrationRevision=-1,migrationTexts=[],migrationTextSet=new Set(),migrationScope="";const lexicalStore=createLexicalStore();const retrieval=createRetrieval();
   const settingsDefault={start:'<summary>',end:'</summary>',keep:5,storyYear:'',weaveMode:'smart',weaveBudget:3000,weaveKinds:kinds,summaryMode:'unified',engine:'hybrid',adaptive:false,autoHide:false,layers:true,vectorEnabled:false,vectorMigration:false,vectorUrl:'',vectorModel:'',modeAdvice:true};
@@ -236,8 +250,12 @@ export async function startMemory(shared) {
     const revision=corpus?indexRevision(view,cfg):null;
     const recall=corpus?await searchMemoryTop(scene,async query=>{
       verifySources();
-      const ranked=(revision&&await retrieval.top(query,scope,revision,192,guard))||
-        await retrieval.topBlocks(corpus.documents,query,192,guard);
+      const invalidBefore=retrieval.metrics().invalidSnapshots;
+      let ranked=revision&&await retrieval.top(query,scope,revision,192,guard);
+      if(retrieval.metrics().invalidSnapshots!==invalidBefore){
+        warmKey='';warmRetryAt=0;warmStatus='索引异常，等待重新预热';
+      }
+      if(!ranked)ranked=await retrieval.topBlocks(corpus.documents,query,192,guard);
       return ranked.matches.flatMap(({id,score})=>{
         const doc=corpus.resolve(id);
         return doc?[{doc,score}]:[];
@@ -620,9 +638,11 @@ export async function startMemory(shared) {
   });}
   function review(candidate){
     const current=c=>!state.disposed&&identity()===c.chat;
-    const defer=c=>state.deferred.set(c.id,c);
+    const defer=c=>{state.deferred.set(c.id,c);persistReview(c);};
     return recoverReview(candidate,{current,defer,report:error,run:async candidate=>{
-      if(!current(candidate)||blocked(candidate.key)||records()[candidate.key])return;
+      if(!current(candidate))return;
+      if(blocked(candidate.key)){removeReview(candidate);return;}
+      if(records()[candidate.key])return;
       if(shared.flags.memory===false){defer(candidate);return;}
       currentSource(candidate.id,candidate.key);
       const n=Object.values(records()).filter(r=>r.sourceMessage<candidate.id).length+1;
@@ -631,18 +651,40 @@ export async function startMemory(shared) {
       const titleInput=$('#shiyi-title',wrap),contentInput=$('#shiyi-content',wrap);
       titleInput.value=candidate.draftTitle??(candidate.content.match(/^\s*标题[：:]\s*([^\n]+)/m)?.[1]?.trim().slice(0,40)||`剧情摘要 ${n}`);
       contentInput.value=candidate.draftContent??candidate.content;
-      const choice=await modal('拾忆 · 待审核记忆',wrap,[{label:'拒绝',value:'reject'},{label:'稍后处理',value:'later'},{label:'确认注入',value:'confirm',kind:'primary'}]);
+      let timer, warned=false;
+      const flush=()=>{
+        clearTimeout(timer);
+        candidate.draftTitle=titleInput.value;
+        candidate.draftContent=contentInput.value;
+        if(!persistReview(candidate)&&!warned){
+          warned=true;
+          notice('审核草稿暂无法保存到本地，刷新前请完成审核或复制草稿','warn');
+        }
+      };
+      const input=()=>{clearTimeout(timer);timer=setTimeout(flush,250);};
+      titleInput.addEventListener('input',input);contentInput.addEventListener('input',input);
+      titleInput.addEventListener('change',flush);contentInput.addEventListener('change',flush);
+      flushReviewDraft=flush;
+      flush();
+      let choice;
+      try{choice=await modal('拾忆 · 待审核记忆',wrap,[{label:'拒绝',value:'reject'},{label:'稍后处理',value:'later'},{label:'确认注入',value:'confirm',kind:'primary'}]);}
+      finally{
+        flush();if(flushReviewDraft===flush)flushReviewDraft=undefined;
+        titleInput.removeEventListener('input',input);contentInput.removeEventListener('input',input);
+        titleInput.removeEventListener('change',flush);contentInput.removeEventListener('change',flush);
+      }
       if(!current(candidate))return;
-      candidate.draftTitle=titleInput.value;
-      candidate.draftContent=contentInput.value;
       if(shared.flags.memory===false){defer(candidate);return;}
       if(choice==='confirm'){
         const title=candidate.draftTitle.trim()||`剧情摘要 ${n}`;
         const content=candidate.draftContent.trim();
         if(!content){defer(candidate);notice('摘要为空，已保留待审核');return;}
         await addMemory(candidate,title,content);
+        const saved=records()[candidate.key];
+        if(current(candidate)&&saved?.title===title&&saved?.content===content)removeReview(candidate);
       }else if(choice==='reject'){
         await markDeleted(candidate.chat,[candidate.key]);
+        removeReview(candidate);
         if(current(candidate)){state.seen.add(candidate.key);notice('已拒绝，本次运行不再提示该摘要');}
       }else{
         defer(candidate);state.seen.add(candidate.key);
@@ -797,7 +839,7 @@ export async function startMemory(shared) {
   async function scan(task){
     if(shared.flags.memory===false||state.busy||state.disposed||generation)return;
     const id=identity();if(!id||!scanRetry.ready(id))return;
-    if(id!==state.current){retrieval.stop();vector.reset();migration.reset();migrationScope="";state.closeModal?.();state.current=id;state.seen.clear();state.deferred.clear();state.stability.clear();state.queue=[];state.reviewRevision=undefined;archiveRevision++;}
+    if(id!==state.current){retrieval.stop();vector.reset();migration.reset();migrationScope="";state.closeModal?.();state.current=id;state.seen.clear();state.deferred.clear();state.stability.clear();state.queue=[];state.reviewRevision=undefined;draftRestoreVersion=undefined;draftStatus='等待核对';archiveRevision++;}
     let messages;
     state.busy=true;try{messages=await verifyGlobal(false);}finally{state.busy=false;}
     if(!messages||id!==identity()||generation)return;
@@ -812,8 +854,26 @@ export async function startMemory(shared) {
       const at=floor=>source?source.get(floor):fallback.get(floor);
       const liveKey=floor=>{const message=at(floor);return message&&sourceKey(message);};
       state.queue=state.queue.filter(q=>q.chat===id&&liveKey(q.id)===q.key&&!deleted[q.key]);
+      for(const [floor,q] of state.deferred)if(q.chat!==id||liveKey(floor)!==q.key||deleted[q.key]||existing[q.key])state.deferred.delete(floor);
+      const restoreVersion=source?JSON.stringify([id,source.revision,archiveRevision,cfg.start,cfg.end]):null;
+      if(restoreVersion===null||draftRestoreVersion!==restoreVersion){
+        const stored=drafts.read(id);
+        if(stored.ok){
+          const {recovered,resolved,inactive}=recoverReviewCheckpoints(id,stored.rows,{
+            sourceAt:at,sourceKey,extract:body=>extract(body,cfg),records:existing,deleted,
+          });
+          for(const key of resolved)drafts.remove(id,key);
+          for(const candidate of recovered){
+            if(!state.deferred.has(candidate.id))state.deferred.set(candidate.id,candidate);
+            state.seen.add(candidate.key);
+          }
+          const restoredKeys=new Set(recovered.map(c=>c.key));
+          state.queue=state.queue.filter(q=>!restoredKeys.has(q.key));
+          draftRestoreVersion=restoreVersion;
+          draftStatus=`待审核检查点 ${recovered.length} 条 / 旧来源或已归档保留 ${inactive.length} 条`;
+        }else draftStatus='本地检查点读取失败，保留原存储';
+      }
       const queuedFloors=new Set(state.queue.map(q=>q.id));
-      for(const [floor,q] of state.deferred)if(q.chat!==id||liveKey(floor)!==q.key||deleted[q.key])state.deferred.delete(floor);
       const now=Date.now();
       const tags=JSON.stringify([cfg.start,cfg.end]);
       if(tags!==state.reviewTags)state.stability.clear();
@@ -1174,6 +1234,16 @@ export async function startMemory(shared) {
       notice('已恢复 '+count+' 条，跳过 '+(entry.keys.length-count)+' 条。跳过的条目请核对原楼层及版本。');
     }
     function restore(k,r){return restoreEntries({scope:id,time:r.deletedAt,keys:[k]});}
+    const clearDrafts=button('清除本聊天本地审核草稿',async()=>{
+      if(!await uiConfirm('只删除本聊天的本地审核检查点，不删除原楼层、已归档记忆或其他聊天。当前未提交的编辑稿会丢失，确定继续？',{doc:hostDocument,title:'清除审核草稿',danger:true,confirmText:'清除本地草稿'}))return;
+      check(id);
+      if(!drafts.clear(id))throw Error('本地审核草稿清除失败');
+      for(const candidate of [...state.queue,...state.deferred.values()])if(candidate.chat===id){
+        delete candidate.draftTitle;delete candidate.draftContent;
+      }
+      draftRestoreVersion=undefined;draftStatus='本聊天检查点已清除';
+      notice('本聊天本地审核草稿已清除');
+    });
     const audit=button('记忆健康检查',async()=>{
       messageCatalog.invalidate();
       const source=messageCatalog.snapshot({reconcile:true});
@@ -1232,7 +1302,7 @@ export async function startMemory(shared) {
         if(trash){row.append(button('恢复',()=>restore(k,r)));}else{const cb=hostDocument.createElement('input');cb.type='checkbox';cb.checked=selected.has(k);cb.style.width='auto';cb.onchange=()=>cb.checked?selected.add(k):selected.delete(k);row.prepend(cb);row.append(button(meta[k]?.star?'取消星标':'星标',()=>{archivePatch({meta:{...archive().meta,[k]:{...meta[k],star:!meta[k]?.star}}});changed();render();}),button('章节',async()=>{const chapter=await uiPrompt('输入章节名称（留空取消归类）：',meta[k]?.chapter||'',{doc:hostDocument,title:'设置章节',placeholder:'章节名称'});if(chapter!==null){archivePatch({meta:{...archive().meta,[k]:{...meta[k],chapter:chapter.trim()}}});changed();render();uiToast('章节已更新',{doc:hostDocument,kind:'success'});}}),button('溯源',()=>{if(jump(r.sourceMessage))state.closeModal?.();else uiToast('请先加载该历史楼层',{doc:hostDocument,kind:'warn'});}),button('编辑',()=>{state.closeModal?.();return editMemory(id,k);}),button('历史',async()=>{state.closeModal?.();const box=hostDocument.createElement('div');for(const v of archive().history?.[k]||[]){const p=hostDocument.createElement('p');p.textContent=v.savedAt+' · '+v.title+'\n'+v.content;box.append(p,button('回退此版本',async()=>{await serial(async()=>{check(id);const rows={...records()};if(!rows[k]||blocked(k))throw Error('记忆已失效');currentSource(rows[k].sourceMessage,k);const patch=snapshot(k,rows[k],'回退前');rows[k]={...rows[k],title:v.title,content:v.content,storyTime:parseStoryTime(v.content)};await writeRows(id,rows,patch);});state.closeModal?.();}));}if(!box.children.length)box.textContent='暂无历史版本';await modal('修改历史',box,[{label:'返回',value:'close'}]);if(identity()===id&&!state.open)await manage();}),button('删除',()=>remove([k])));if(meta[k]?.chapter){const p=hostDocument.createElement('p');p.textContent='章节：'+meta[k].chapter;row.append(p);}}
         if(!trash&&hasOwn(active,k))priorityControl(row,k,r,meta,index);
         list.append(row);}}
-    search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);const priorityHint=hostDocument.createElement('p');priorityHint.className='shiyi-muted';priorityHint.textContent='重要性仅影响凝忆智能 / 深度模式的召回与摘录，星标优先，完整摘要始终保留。';container.append(search,filter,stats,priorityHint,audit,batch,batches,recover,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
+    search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);const priorityHint=hostDocument.createElement('p');priorityHint.className='shiyi-muted';priorityHint.textContent='重要性仅影响凝忆智能 / 深度模式的召回与摘录，星标优先，完整摘要始终保留。';container.append(search,filter,stats,priorityHint,audit,clearDrafts,batch,batches,recover,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
   }
   async function castReview(){
     if(state.open)return;
@@ -1596,7 +1666,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.7</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.8</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1621,6 +1691,7 @@ export async function startMemory(shared) {
   state.destroy=()=>{
     if(state.disposed)return;
     invalidateGeneration();
+    flushDraft();hostWindow.removeEventListener?.('pagehide',flushDraft);
     state.disposed=true;
     clearTimeout(inputWarmTimer);
     hostDocument.removeEventListener?.('input',onDraftInput);
@@ -1678,6 +1749,7 @@ export async function startMemory(shared) {
     }catch{mode='等待酒馆助手';}
     return {
       '记忆模式':mode,
+      '审核草稿检查点':draftStatus,
       '后台重试':scanRetry.status(id).failures?Math.ceil(scanRetry.status(id).wait/1000)+' 秒后重试':'正常',
       '最近动态注入':prepared?`${prepared.summaries?.length||0} 条摘要 / ${prepared.estimate||0} 估算 Token（上限 ${prepared.budget}）`:'暂无',
       '场景召回':({direct:'当前输入命中',expanded:'已用近期场景扩查',weak:'线索有限',none:'无有效查询'})[prepared?.recallStage]||'暂无',
@@ -1706,7 +1778,7 @@ export async function startMemory(shared) {
     clearTimeout(inputWarmTimer);
     inputWarmSnapshot=null;
     retrieval.stop(); vector.reset(); migration.reset();
-    state.closeModal?.();
+    flushDraft();state.closeModal?.();
     await state.restoreAutoHidden();
     await state.detach();
     projectedRevision=undefined;

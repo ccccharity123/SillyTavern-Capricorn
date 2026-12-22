@@ -2,13 +2,37 @@ import {
   RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS, RETRIEVAL_MAX_PAGES,
   addStats, blockScorer, blockStats, corpusStats, projectionSize, queryTerms, readBags, topCandidates,
 } from './retrieval-blocks.js';
-import { createShardStore } from './shard-store.js';
+import { createShardStore } from './shard-store.js?v=4.8.0-rc.12';
 
 function validPage(bags) {
-  return Array.isArray(bags) && bags.length <= RETRIEVAL_BLOCK_DOCS && bags.every(bag =>
-    typeof bag.id === 'string' && typeof bag.search === 'string' && bag.f instanceof Map &&
-    Number.isSafeInteger(bag.n) && bag.n >= 0) &&
-    bags.reduce((sum, doc) => sum + projectionSize(doc), 0) <= RETRIEVAL_BLOCK_CHARS;
+  if (!Array.isArray(bags)||!bags.length||bags.length>RETRIEVAL_BLOCK_DOCS) return false;
+  const ids=new Set();let chars=0;
+  for(const bag of bags){
+    if(!bag||typeof bag.id!=='string'||typeof bag.search!=='string'||ids.has(bag.id)||
+       !(bag.f instanceof Map)||!Number.isSafeInteger(bag.n)||bag.n<0)return false;
+    ids.add(bag.id);chars+=projectionSize(bag);
+    let sum=0;
+    for(const [term,count] of bag.f){
+      if(typeof term!=='string'||!Number.isSafeInteger(count)||count<=0)return false;
+      sum+=count;
+    }
+    if(sum!==bag.n||chars>RETRIEVAL_BLOCK_CHARS)return false;
+  }
+  return true;
+}
+const invalidSnapshot=()=>({invalid:true});
+function validSnapshot(snapshot){
+  return Array.isArray(snapshot.pages)&&snapshot.pages.length<=RETRIEVAL_MAX_PAGES&&
+    snapshot.pages.every(owner=>typeof owner==='string'&&owner.length>0)&&
+    typeof snapshot.generation==='string'&&snapshot.generation.length>0&&
+    Number.isSafeInteger(snapshot.documents)&&snapshot.documents>=snapshot.pages.length&&
+    snapshot.documents<=snapshot.pages.length*RETRIEVAL_BLOCK_DOCS;
+}
+function validDirectoryEntry(entry,snapshot){
+  return !!entry&&Number.isSafeInteger(entry.df)&&entry.df>0&&entry.df<=snapshot.documents&&
+    Array.isArray(entry.pages)&&entry.pages.length>0&&entry.pages.length<=entry.df&&
+    entry.pages.every((ordinal,i)=>Number.isSafeInteger(ordinal)&&ordinal>=0&&ordinal<snapshot.pages.length&&
+      (i===0||ordinal>entry.pages[i-1]));
 }
 
 function validateBlock(block) {
@@ -43,8 +67,8 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
 
   async function top({ id, scope, revision, query, limit }) {
     const snapshot = await store.active(scope);
-    if (!snapshot || snapshot.revision !== revision || !Array.isArray(snapshot.pages) ||
-        snapshot.pages.length > RETRIEVAL_MAX_PAGES) return null;
+    if (!snapshot || snapshot.revision !== revision) return null;
+    if(!validSnapshot(snapshot))return invalidSnapshot();
     const terms = queryTerms(query);
     const matches = topCandidates(limit);
     if (terms.length) {
@@ -58,28 +82,32 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
         }
         return true;
       }
-      if (snapshot.directory instanceof Map && Number.isSafeInteger(snapshot.tokens)) {
+      if (snapshot.directory instanceof Map) {
+        if(!Number.isSafeInteger(snapshot.tokens)||snapshot.tokens<0)return invalidSnapshot();
         stats.documents = snapshot.documents;
         stats.tokens = snapshot.tokens;
         const ordinals = new Set();
-        terms.forEach((term, i) => {
-          const entry = snapshot.directory.get(term);
-          if (entry) { stats.frequency[i] = entry.df; for (const ordinal of entry.pages) ordinals.add(ordinal); }
-        });
+        for(const [i,term] of terms.entries()){
+          if(!snapshot.directory.has(term))continue;
+          const entry=snapshot.directory.get(term);
+          if(!validDirectoryEntry(entry,snapshot))return invalidSnapshot();
+          stats.frequency[i]=entry.df;
+          for(const ordinal of entry.pages)ordinals.add(ordinal);
+        }
         const score = blockScorer(terms, stats);
         for (const ordinal of [...ordinals].sort((a,b) => a-b)) {
           const page = await store.read(scope, snapshot.pages[ordinal], ordinal);
-          if (!validPage(page)) return null;
+          if (!validPage(page)) return invalidSnapshot();
           for (const bag of page) matches.add(bag.id, score(bag));
           progress(id);
         }
       } else {
       if (!await visit(page => addStats(stats, blockStats(page, terms))) ||
-          stats.documents !== snapshot.documents) return null;
+          stats.documents !== snapshot.documents) return invalidSnapshot();
       const score = blockScorer(terms, stats);
       if (!await visit(page => {
         for (const bag of page) matches.add(bag.id, score(bag));
-      })) return null;
+      })) return invalidSnapshot();
       }
       if ((await store.active(scope))?.generation !== snapshot.generation) return null;
     }

@@ -66,7 +66,8 @@ export function createShardStore(factory = globalThis.indexedDB, ranges = global
   function stage(scope, generation) {
     return transact('readwrite', (scopes, pages, done, abort) => {
       current(scopes, scope, metadata => {
-        if (metadata.pending) pages.delete(stagedPages(scope, metadata.pending));
+        if (typeof metadata.pending==='string'&&metadata.pending&&
+            !(Array.isArray(metadata.active?.pages)&&metadata.active.pages.includes(metadata.pending))) pages.delete(stagedPages(scope, metadata.pending));
         scopes.put({ ...metadata, pending: generation }, scope);
         done(metadata.active ?? null);
       }, abort);
@@ -96,8 +97,8 @@ export function createShardStore(factory = globalThis.indexedDB, ranges = global
     return transact('readwrite', (scopes, pages, done, abort) => {
       current(scopes, scope, metadata => {
         if (metadata.pending !== generation) return;
-        for (const [index, owner] of (metadata.active?.pages || []).entries()) {
-          if (snapshot.pages[index] !== owner) pages.delete([scope, owner, index]);
+        for (const [index, owner] of (Array.isArray(metadata.active?.pages)?metadata.active.pages:[]).entries()) {
+          if (typeof owner==='string'&&snapshot.pages[index] !== owner) pages.delete([scope, owner, index]);
         }
         scopes.put({ active: snapshot }, scope);
         done(true);
