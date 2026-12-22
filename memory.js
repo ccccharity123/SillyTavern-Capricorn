@@ -1,3 +1,4 @@
+import {createCheckpointThrottle} from './memory-checkpoints.js?v=4.8.0-rc.15';
 import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
 import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.9';
 import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.8';
@@ -841,6 +842,18 @@ export async function startMemory(shared) {
     else setTimeout(()=>void run(),50);
   }
   const scanRetry=createScanRetry();
+  const checkpointDue=createCheckpointThrottle();
+  let checkpointStatus={scope:null,message:'尚未备份'};
+  async function autoCheckpoint(id,task){
+    if(!shared.checkpoints||!shared.autoCheckpointEnabled?.(id)||hostDocument.hidden||generation||state.disposed||!checkpointDue(id))return;
+    try{
+      task?.check();check(id);
+      const data=vars().shiyi_v01||{};
+      if(!Object.keys(data.records||{}).length&&!Object.keys(data.deletedKeys||{}).length&&!data.archiveUI?.dossier?.length)return;
+      const report=await shared.checkpoints.save(id,memoryBackupSnapshot(id,data));
+      checkpointStatus={scope:id,message:report.created?'已自动备份':'记忆未变化'};
+    }catch(e){checkpointStatus={scope:id,message:'自动备份失败：'+e.message};}
+  }
   async function scan(task){
     if(shared.flags.memory===false||state.busy||state.disposed||generation)return;
     const id=identity();if(!id||!scanRetry.ready(id))return;
@@ -905,6 +918,8 @@ export async function startMemory(shared) {
       state.reviewRevision=source?.revision;
       state.reviewTags=tags;
     }finally{state.busy=false;}
+    void autoCheckpoint(id,task);
+    if(id!==identity()||generation||state.disposed||task?.signal.aborted)return;
     const mc=config();
     inputWarmSnapshot={id,messages,version:state.messageVersion?.(),revision:archiveRevision};
     warmLocal(id,messages,mc);
@@ -1671,7 +1686,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.0</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.1</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1755,6 +1770,7 @@ export async function startMemory(shared) {
     return {
       '记忆模式':mode,
       '审核草稿检查点':draftStatus,
+      '自动记忆备份':shared.autoCheckpointEnabled?.(id)?(checkpointStatus.scope===id?checkpointStatus.message:'等待核对'):'未开启',
       '后台重试':scanRetry.status(id).failures?Math.ceil(scanRetry.status(id).wait/1000)+' 秒后重试':'正常',
       '预算策略':prepared?.budgetReason?prepared.budgetReason+' · '+prepared.budget+' / '+prepared.budgetCeiling:'固定或暂无',
       '最近动态注入':prepared?`${prepared.summaries?.length||0} 条摘要 / ${prepared.estimate||0} 估算 Token（上限 ${prepared.budget}）`:'暂无',

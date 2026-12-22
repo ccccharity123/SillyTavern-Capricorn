@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><title>Local checkpoint IndexedDB regression</title>
+<body><pre id="result">RUNNING</pre>
+<script type="module">
+import {createMemoryCheckpointStore,createIndexedCheckpointAdapter} from '../memory-checkpoints.js';
+const result=document.querySelector('#result');
+const scope='browser-test-'+crypto.getRandomValues(new Uint32Array(4)).join('-');
+const snapshot=(scope,content)=>({scope,data:{records:{'1:AABBCCDD':{content,title:'fixture'}}}});
+const assert=(condition,message)=>{if(!condition)throw Error(message);};
+const make=()=>createMemoryCheckpointStore(createIndexedCheckpointAdapter(()=>indexedDB));
+let a,b;
+try{
+  a=make();b=make();
+  const one=await a.save(scope,snapshot(scope,'first'));
+  const [two,three]=await Promise.all([a.save(scope,snapshot(scope,'second')),b.save(scope,snapshot(scope,'third'))]);
+  const list=await b.list(scope);
+  assert(list.length===3&&list.every(row=>row.valid),'concurrent transactions lost history');
+  assert([one,two,three].every(row=>list.some(x=>x.id===row.id)),'missing concurrent checkpoint');
+  assert((await a.list(scope+'-other')).length===0,'scope leak');
+  a.close();b.close();a=make();
+  assert((await a.read(scope,one.id)).data.records['1:AABBCCDD'].content==='first','reopen lost content');
+  const adapter=createIndexedCheckpointAdapter(()=>indexedDB);
+  try{await adapter.update(scope,()=>{throw Error('intentional abort');});throw Error('abort was not reported');}
+  catch(e){assert(e.message==='intentional abort','incorrect abort error');}
+  finally{adapter.close();}
+  assert((await a.list(scope)).length===3,'aborted transaction changed history');
+  const four=await a.save(scope,snapshot(scope,'fourth'));
+  const after=await a.list(scope);
+  assert(after.length===3&&after[0].id===four.id&&!after.some(row=>row.id===one.id),'rotation failed');
+  await a.remove(scope,four.id);
+  assert((await a.list(scope)).length===2,'delete failed');
+  for(const row of await a.list(scope))await a.remove(scope,row.id);
+  result.textContent='PASS: real IndexedDB concurrent writes, scope isolation, reopen, transaction abort, rotation, delete';
+}catch(e){result.textContent='FAIL: '+e.message;}
+finally{a?.close();b?.close();}
+</script></body></html>

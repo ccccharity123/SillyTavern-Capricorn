@@ -1,3 +1,4 @@
+import {createMemoryCheckpointStore,createIndexedCheckpointAdapter,checkpointAutoEnabled,setCheckpointAuto} from './memory-checkpoints.js?v=4.8.0-rc.15';
 import {createMemoryRestoreJournal} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { indexStoryTracks, groupStoryTracks } from './story-soundtrack.js';
 import { createScheduler, maintenancePriority } from './scheduler.js';
@@ -18,7 +19,7 @@ import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.0-rc.14';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.0-rc.15';
 import { startMusic } from './music.js?v=2.7.13';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
@@ -44,7 +45,9 @@ const context = () => getHostContext(W);
 const chatIdentity = () => getChatIdentity(context());
 const scope = () => chatIdentity().scope;
 const roleIdentity = () => getRoleIdentity(context());
-const shared = { roleIdentity, flags, onIslandUpdate: null, scope, chatIdentity };
+const checkpoints=createMemoryCheckpointStore(createIndexedCheckpointAdapter(()=>W.indexedDB));
+const autoCheckpointEnabled=key=>checkpointAutoEnabled(()=>W.localStorage,key);
+const shared = { roleIdentity, flags, onIslandUpdate: null, scope, chatIdentity, checkpoints, autoCheckpointEnabled };
 let nativeControlsCleanup;
 const selectAdapters = [];
 let settingsUi;
@@ -622,6 +625,7 @@ W.__capricornExtension = {
     cloud?.destroy();
     clearInterval(timer);
     memory?.destroy();
+    checkpoints.close();
     music?.destroy();
     nativeControlsCleanup?.();
     root.remove();
@@ -704,6 +708,18 @@ const controls = D.createElement('div');
 controls.className = 'cap-backup';
 controls.dataset.capSettingsSection = 'backup';
 controls.innerHTML = '<h4>数据与索引</h4><button data-backup>导出统一备份</button><button data-restore>从备份恢复</button><button data-undo-music>撤销上次音乐库导入</button><button data-undo-memory>撤销本聊天上次记忆导入</button><button data-clear-memory-undo>清除本聊天导入撤销记录</button><button data-cache>重建聊天检索索引</button><input type="file" accept=".json,application/json" hidden><p data-result role="status"></p>';
+const checkpointPanel=D.createElement('details');
+checkpointPanel.innerHTML=`<summary>本地记忆历史备份</summary>
+  <label><input type="checkbox" data-checkpoint-auto disabled> 自动备份当前聊天</label>
+  <p>仅存本机；最多 3 份、共 12 MiB。不包含音乐及外观。</p>
+  <select data-checkpoint-list data-cap-select="native" aria-label="本聊天历史备份" disabled></select>
+  <button data-checkpoint-refresh>刷新列表</button>
+  <button data-checkpoint-save>立即备份</button>
+  <button data-checkpoint-restore>补齐记忆</button>
+  <button data-checkpoint-export>导出此备份</button>
+  <button data-checkpoint-remove>删除此备份</button>
+  <p data-checkpoint-status role="status"></p>`;
+controls.append(checkpointPanel);
 settings.append(controls);
 const services = D.createElement('section');
 services.className = 'cap-backup cap-ios-section';
@@ -878,7 +894,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.8.0-rc.14',
+    '摩羯座 4.8.0-rc.15',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -898,7 +914,7 @@ health.append(copyHealth);
 copyHealth.onclick = async () => {
   // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
   const report = [
-    '摩羯座 4.8.0-rc.14',
+    '摩羯座 4.8.0-rc.15',
     '拾忆启动 '+Boolean(memory && flags.memory),
     '声屿启动 '+Boolean(music),
     '角色识别 '+(roleIdentity()?.source || '未就绪'),
@@ -1060,7 +1076,7 @@ let dataOperation = false;
 async function withDataOperation(action) {
   if (dataOperation) return;
   dataOperation = true;
-  const buttons = [backupButton, restoreButton, cacheButton, undoButton, undoMemoryButton,clearMemoryUndoButton];
+  const buttons = [backupButton, restoreButton, cacheButton, undoButton, undoMemoryButton,clearMemoryUndoButton,...checkpointPanel.querySelectorAll('button')];
   for (const button of buttons) button.disabled = true;
   try {
     await action();
@@ -1071,6 +1087,101 @@ async function withDataOperation(action) {
     dataOperation = false;
   }
 }
+const checkpointList=checkpointPanel.querySelector('[data-checkpoint-list]');
+const checkpointAuto=checkpointPanel.querySelector('[data-checkpoint-auto]');
+const checkpointStatus=checkpointPanel.querySelector('[data-checkpoint-status]');
+let listedScope=null,listRequest=0;
+async function refreshCheckpoints(){
+  const key=scope(),request=++listRequest;
+  listedScope=null;checkpointList.disabled=true;checkpointAuto.disabled=true;
+  checkpointList.replaceChildren();checkpointAuto.checked=false;
+  checkpointStatus.textContent='正在读取本聊天备份…';
+  if(!key){checkpointStatus.textContent='请先打开聊天';return;}
+  try{
+    const rows=await checkpoints.list(key);
+    if(request!==listRequest||dead)return;
+    if(key!==scope()){checkpointStatus.textContent='聊天已切换，请刷新列表';return;}
+    for(const row of rows){
+      const option=D.createElement('option');option.value=row.id;
+      option.textContent=new Date(row.at).toLocaleString()+(row.valid?` · ${row.count} 条 · ${Math.ceil(row.bytes/1024)} KiB`:' · 校验失败');
+      checkpointList.append(option);
+    }
+    listedScope=key;checkpointAuto.checked=autoCheckpointEnabled(key);
+    checkpointList.disabled=!rows.length;checkpointAuto.disabled=dataOperation;
+    checkpointStatus.textContent=rows.length?`当前聊天 ${rows.length} 份备份；恢复仅补齐缺失数据。`:'当前聊天暂无备份';
+  }catch(error){
+    if(request===listRequest&&!dead)checkpointStatus.textContent=error.message;
+  }
+}
+function checkpointSelection(){
+  const key=scope(),id=checkpointList.value;
+  if(!key||key!==listedScope)throw Error('聊天已切换，请刷新备份列表');
+  if(!id)throw Error('请选择历史备份');
+  return {key,id};
+}
+function checkCheckpointScope(key){if(dead||!key||key!==scope())throw Error('聊天已切换，请重试');}
+function checkpointAction(selector,action){
+  checkpointPanel.querySelector(selector).onclick=()=>withDataOperation(async()=>{
+    checkpointAuto.disabled=true;
+    try{await action();}finally{checkpointAuto.disabled=listedScope!==scope()||!listedScope;}
+  });
+}
+checkpointPanel.addEventListener('toggle',()=>{if(checkpointPanel.open)void refreshCheckpoints();});
+checkpointAction('[data-checkpoint-refresh]',refreshCheckpoints);
+checkpointAuto.onchange=()=>{
+  const key=listedScope,enabled=checkpointAuto.checked;
+  checkpointAuto.checked=autoCheckpointEnabled(key);
+  if(dataOperation)return;
+  void withDataOperation(async()=>{
+    checkpointAuto.disabled=true;
+    try{
+      checkCheckpointScope(key);
+      if(enabled&&!await uiConfirm('开启后仅在拾忆正常运行、页面活跃且完成核对时，每约 10 分钟尝试保存本聊天。备份未加密，可能包含历史已删除摘要；最多保留 3 份、共 12 MiB，超过容量时淘汰最旧版本。关闭不删除现有备份。',{
+        doc:D,title:'启用本地自动备份',confirmText:'开启',
+      }))return;
+      checkCheckpointScope(key);
+      setCheckpointAuto(()=>W.localStorage,key,enabled);
+      result(enabled?'已开启本聊天自动备份':'已关闭自动备份，保留已有版本');
+    }finally{await refreshCheckpoints();checkpointAuto.disabled=listedScope!==scope()||!listedScope;}
+  });
+};
+checkpointAction('[data-checkpoint-save]',async()=>{
+  const key=scope();checkCheckpointScope(key);
+  if(listedScope&&key!==listedScope)throw Error('聊天已切换，请刷新备份列表');
+  const snapshot=await (memory?memory.backup():readStoredMemory(W));
+  checkCheckpointScope(key);
+  const report=await checkpoints.save(key,snapshot);
+  result(report.created?'已保存本聊天历史备份':'记忆未变化，保留最新备份');
+  await refreshCheckpoints();
+});
+checkpointAction('[data-checkpoint-restore]',async()=>{
+  const {key,id}=checkpointSelection(),snapshot=await checkpoints.read(key,id);
+  checkCheckpointScope(key);
+  if(!await uiConfirm('从选中备份补齐本聊天缺失记忆？现有记录和删除标记优先，恢复前仍保存撤销差量。不覆盖正文、音乐或外观。',{
+    doc:D,title:'补齐历史记忆',confirmText:'确认补齐',
+  }))return;
+  checkCheckpointScope(key);
+  const report=await (memory?memory.restoreBackup(snapshot):restoreStoredMemory(W,snapshot));
+  result(report.changed?`已补齐 ${report.recordsAdded??0} 条摘要，可撤销本次导入`:'无需补齐');
+  tick();
+});
+checkpointAction('[data-checkpoint-export]',async()=>{
+  const {key,id}=checkpointSelection(),snapshot=await checkpoints.read(key,id);
+  checkCheckpointScope(key);
+  const data=createBackup({memory:snapshot});
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const a=D.createElement('a');a.href=url;a.download='Capricorn-memory-checkpoint.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
+  result('已导出选中记忆备份');
+});
+checkpointAction('[data-checkpoint-remove]',async()=>{
+  const {key,id}=checkpointSelection();
+  if(!await uiConfirm('仅删除选中的本地历史备份？不会删除聊天内的记忆，但该备份无法恢复。',{
+    doc:D,title:'删除本地备份',danger:true,confirmText:'删除备份',
+  }))return;
+  checkCheckpointScope(key);await checkpoints.remove(key,id);
+  result('已删除选中的本地备份');await refreshCheckpoints();
+});
 backupButton.onclick = () => withDataOperation(async () => {
     const key = scope();
     const mem = await (memory ? memory.backup() : readStoredMemory(W));
