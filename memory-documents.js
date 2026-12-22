@@ -1,8 +1,9 @@
+import {protectedRecallHit} from './memory-lifecycle.js?v=4.8.0-rc.22';
 import {castSelection,castDirect} from './cast-network.js?v=4.8.0-rc.20';
-import {summaryImportance,priorityEnabled} from './memory-priority.js?v=4.8.0-rc.21';
+import {summaryImportance,priorityEnabled} from './memory-priority.js?v=4.8.0-rc.22';
 import { hasOwn } from './compat.js';
 import {chapterSize,chapterGroups,chapterDocument} from './layers.js?v=4.8.0-rc.13';
-import { entityProjection, entityScene, excerpt, summaryProjection } from './hybrid.js?v=4.8.0-rc.21';
+import { entityProjection, entityScene, excerpt, summaryProjection, tokenize } from './hybrid.js?v=4.8.0-rc.22';
 
 const candidateChars = 512 * 1024;
 const candidateCount = 512;
@@ -126,12 +127,15 @@ export function createDocumentCorpus(rows, entities, options = {}) {
     // Relevant high-priority summaries get a small bounded reservation, never
     // a global recall of old unrelated facts. Normal ranks still retain room.
     if(enablePriority){
-      const ranked=orderedRanks.slice(0,24);
+      const ranked=orderedRanks.slice(0,48);
+      const terms=tokenize(scene.primary??scene.query);
       let protectedCount=0;
-      for(const [id] of ranked){
+      for(const [position,[id]] of ranked.entries()){
         if(protectedCount>=8||used>=candidateChars*.78)break;
-        if(!id.startsWith('s:')||summaryImportance(id.slice(2),options.meta,options.importance).level!=='high')continue;
-        const before=chosen.size;add(resolve(id),candidateChars*.78);
+        if(!id.startsWith('s:'))continue;
+        const doc=resolve(id);
+        if(!doc||!(position<24&&doc.importance?.level==='high')&&!protectedRecallHit(doc,position+1,terms))continue;
+        const before=chosen.size;add(doc,candidateChars*.78);
         if(chosen.size>before)protectedCount++;
       }
     }

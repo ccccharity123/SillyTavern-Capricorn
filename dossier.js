@@ -137,7 +137,7 @@ export function createDossier({D,modal,identity,check,archive,archivePatch,seria
      if (!stale && !manualIds.has(row.id) && events?.length) {
       const timeline = el('details', card);
       timeline.className = 'cap-dossier-subbox cap-rel-box';
-      el('summary', timeline, `${row.kind==='关系'?'关系演变':row.kind==='伏笔'?'伏笔进展':row.kind==='成长'?'成长轨迹':'事件变化'} · ${events.length} 条`);
+      el('summary', timeline, `${row.kind==='关系'?'关系演变':row.kind==='伏笔'?'伏笔进展':row.kind==='成长'?'成长轨迹':row.kind==='人物'?'人物状态':row.kind==='物品'?'物品流转':'事件变化'} · ${events.length} 条`);
       timeline.addEventListener('toggle', () => {
        if (!timeline.open || timeline.dataset.loaded || identity() !== id || !active()) return;
        timeline.dataset.loaded = 'true';

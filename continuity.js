@@ -1,4 +1,4 @@
-import {traceContributions,isRestricted} from './traces.js?v=4.8.0-rc.21';
+import {traceContributions,isRestricted} from './traces.js?v=4.8.0-rc.22';
 import {parseStoryDate,dateKey} from './story-calendar.js';
 import {explicitEventPhase,phaseLabel,eventMayBeCausal} from './event-phase.js?v=4.8.0-rc.20';
 import {hasOwn} from './compat.js';

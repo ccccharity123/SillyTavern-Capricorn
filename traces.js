@@ -83,9 +83,11 @@ function applyTrace(state, contribution) {
       ['关联事件','前因事件','后续事件'].includes(name)&&Array.isArray(value)&&value.every(v=>typeof v==='string')));
     if (Object.keys(changes).length) state.relationshipTimeline.push({floor, source:key, frame, current, when, changes});
   }
-  if (kind === '伏笔' || kind === '成长' || kind === '事件') {
+  if (['伏笔','成长','事件','人物','物品'].includes(kind)) {
     const relevant=kind==='伏笔'?['状态','变化','原因','结果','后果','约定','期限','触发条件','关联事件','前因事件','后续事件','类型','阶段','目标','所属线路','目标人物','阶段进展','最近行动']:
       kind==='成长'?['状态','变化','原因','结果','后果','阶段','目标','能力','动机','领悟','关联事件','前因事件','后续事件']:
+      kind==='人物'?['状态','存活状态','身份','所在地']:
+      kind==='物品'?['持有者','所有者','归属']:
       ['状态','事件阶段','变化','原因','结果','后果','触发条件','关联事件','前因事件','后续事件'];
     const changes=Object.fromEntries(fields.filter(([name,value])=>relevant.includes(name)&&
       (typeof value==='string'&&value.trim()||Array.isArray(value)&&value.every(v=>typeof v==='string'))));
@@ -149,7 +151,7 @@ function renderTrace({ entry, order, sources, history, relationshipTimeline, sta
       sources: [...sources],
       history: history.slice(),
       ...(entry.kind === '关系' ? {relationshipTimeline: stateTimelineCopy(relationshipTimeline)} : {}),
-      ...(['伏笔','成长','事件'].includes(entry.kind)?{stateTimeline:stateTimelineCopy(stateTimeline)}:{}),
+      ...(['伏笔','成长','事件'].includes(entry.kind)||stateTimeline.length?{stateTimeline:stateTimelineCopy(stateTimeline)}:{}),
       status: entry.fields.状态 || '',
       body: Object.entries(entry.fields).map(([key, value]) => `${key}：${describe(value)}`).join('\n') +
         '\n\n变化记录\n' + history.join('\n'),

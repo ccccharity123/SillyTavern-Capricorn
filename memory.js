@@ -1,13 +1,14 @@
-import {plotStageEvidenceActive} from './plot-stage.js?v=4.8.0-rc.21';
-import {worldEvidenceActive} from './world-state.js?v=4.8.0-rc.21';
+import {retainEcho,recallTurnKey} from './memory-lifecycle.js?v=4.8.0-rc.22';
+import {plotStageEvidenceActive} from './plot-stage.js?v=4.8.0-rc.22';
+import {worldEvidenceActive} from './world-state.js?v=4.8.0-rc.22';
 import {agendaEvidenceActive} from './agenda-recall.js?v=4.8.0-rc.21';
 import {locateHistory} from './history-recall.js?v=4.8.0-rc.17';
 import {inspectMemoryHealth,checkpointHealth,storageHealth} from './memory-health.js?v=4.8.0-rc.16';
 import {createCheckpointThrottle} from './memory-checkpoints.js?v=4.8.0-rc.15';
 import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
 import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.20';
-import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.21';
-import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.21';
+import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.22';
+import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.22';
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.21';
 import {chapterGroups} from './layers.js?v=4.8.0-rc.13';
 import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
@@ -25,24 +26,24 @@ import {createVectorLane} from './vector-lane.js';
 import {createMigration,embedBatch,vectorScope} from './migration.js';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js?v=4.8.0-rc.13';
-import {createMemoryData} from './memory-data.js?v=4.8.0-rc.21';
+import {createMemoryData} from './memory-data.js?v=4.8.0-rc.22';
 import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.16';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js?v=4.8.0-rc.17';
-import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.21';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.21';
+import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.22';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.0-rc.22';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.21';
+import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.22';
 import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.16';
-import {unified} from './unified.js?v=4.8.0-rc.21';
-import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.0-rc.21';
+import {unified} from './unified.js?v=4.8.0-rc.22';
+import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.0-rc.22';
 import {table,traces,fuzzy} from './traces.js';
-import { createDossier } from './dossier.js?v=4.8.0-rc.21';
+import { createDossier } from './dossier.js?v=4.8.0-rc.22';
 import { memoryBackupSnapshot, restoreMemoryBackup, undoMemoryRestore } from './backup.js?v=4.8.0-rc.14';
 import {createMemoryRestoreJournal,suppressUndoneProjection} from './memory-restore-journal.js?v=4.8.0-rc.14';
-import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.0-rc.21';
+import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.0-rc.22';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
 const missingWorldbook = error => /未能找到世界书|找不到世界书|世界书不存在|worldbook[^\\n]{0,80}(?:not found|does not exist)|(?:not found|does not exist)[^\\n]{0,80}worldbook/i.test(String(error?.message ?? error));
@@ -271,7 +272,9 @@ export async function startMemory(shared) {
     });
     guard();
     const sameScope=state.echoScope===scope;
-    const echo=sameScope?state.echo:{};
+    const previousEcho=sameScope?state.echo:{};
+    const echoEvidence=sameScope?state.echoEvidence||{}:{};
+    const echo=corpus?retainEcho(Object.keys(previousEcho||{}).map(id=>corpus.resolve(id)).filter(Boolean),previousEcho,echoEvidence):previousEcho;
     const location=locateHistory(rows,scene.user);
     const candidates=corpus?corpus.candidates(recall.scores,scene,echo,recall.anchor,location.ids):docs;
     const scores=corpus?candidates.map(doc=>recall.scores.get(doc.id)||0):recall.scores;
@@ -288,7 +291,7 @@ export async function startMemory(shared) {
     const result=hybrid(rows,entities,query,{
       ...options, budget:Math.max(0,limit-roleCost-publicCost), adaptive:false,
       docs:candidates, scores, sceneHints:scene.hints, recallAnchor:recall.anchor, historyReferences:location.ids, historyLocation:location, primaryQuery:scene.primary, castQuery:scene.castQuery, lexicalStore,
-      echo, advance:!sameScope||state.echoTurn!==visible,
+      echo,echoEvidence,advance:!sameScope||state.echoTurn!==recallTurnKey(chat,visible),
       vectorRank:cfg.vectorEnabled&&vectorHealth.ready({...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})?(ranked,query)=>vector.rank(ranked,query,{...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''},scope):null,
     });
     const knowledgeEvidence=[...publicKnowledge.evidence,...perspective.evidence];
@@ -777,7 +780,8 @@ export async function startMemory(shared) {
         }
         state.echoScope=id;
         state.echo=result.echo||{};
-        state.echoTurn=sceneQuery(input,[]).query;
+        state.echoEvidence=result.echoEvidence||{};
+        state.echoTurn=recallTurnKey(input,sceneQuery(input,[]).query);
         state.weaveResultScope=id;
         state.weaveResult=result;
         return result;
@@ -1833,7 +1837,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.7</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.8</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1932,6 +1936,9 @@ export async function startMemory(shared) {
       '重点摘要召回':prepared?.priorityCount??0,
       '明确历史定位':prepared?.historyLocation?.requested?('定位 '+prepared.historyLocation.matched+'/'+prepared.historyLocation.requested+' / 注入 '+prepared.historyReferenceCount+' 条 / 未覆盖候选 '+prepared.historyLocation.omitted):'暂无',
       '分级摘录':prepared?.compressedCount??0,
+      '受保护关键历史':prepared?.protectedCount??0,
+      '重复摘要跳过':prepared?.duplicateCount??0,
+      '仅余温承接':prepared?.echoOnlyCount??0,
       '人物参与关联':prepared?.castCount??0,
       '角色视角':prepared?.viewpoint?`${prepared.viewpoint} · ${prepared.viewpointCount} 条认知`:'公开认知',
       '检索':retrieval.info(),
