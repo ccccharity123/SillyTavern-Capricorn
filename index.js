@@ -19,7 +19,7 @@ import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.0-rc.15';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.0-rc.16';
 import { startMusic } from './music.js?v=2.7.13';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
@@ -707,7 +707,7 @@ tick();
 const controls = D.createElement('div');
 controls.className = 'cap-backup';
 controls.dataset.capSettingsSection = 'backup';
-controls.innerHTML = '<h4>数据与索引</h4><button data-backup>导出统一备份</button><button data-restore>从备份恢复</button><button data-undo-music>撤销上次音乐库导入</button><button data-undo-memory>撤销本聊天上次记忆导入</button><button data-clear-memory-undo>清除本聊天导入撤销记录</button><button data-cache>重建聊天检索索引</button><input type="file" accept=".json,application/json" hidden><p data-result role="status"></p>';
+controls.innerHTML = '<h4>数据与索引</h4><button data-backup>导出统一备份</button><button data-restore>从备份恢复</button><button data-undo-music>撤销上次音乐库导入</button><button data-undo-memory>撤销本聊天上次记忆导入</button><button data-clear-memory-undo>清除本聊天导入撤销记录</button><button data-memory-health>拾忆数据健康中心</button><button data-cache>重建聊天检索索引</button><input type="file" accept=".json,application/json" hidden><p data-result role="status"></p>';
 const checkpointPanel=D.createElement('details');
 checkpointPanel.innerHTML=`<summary>本地记忆历史备份</summary>
   <label><input type="checkbox" data-checkpoint-auto disabled> 自动备份当前聊天</label>
@@ -894,7 +894,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.8.0-rc.15',
+    '摩羯座 4.8.0-rc.16',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -914,7 +914,7 @@ health.append(copyHealth);
 copyHealth.onclick = async () => {
   // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
   const report = [
-    '摩羯座 4.8.0-rc.15',
+    '摩羯座 4.8.0-rc.16',
     '拾忆启动 '+Boolean(memory && flags.memory),
     '声屿启动 '+Boolean(music),
     '角色识别 '+(roleIdentity()?.source || '未就绪'),
@@ -1032,6 +1032,7 @@ nativeControlsCleanup=mountNativeControls();
 const backupButton = controls.querySelector('[data-backup]');
 const restoreButton = controls.querySelector('[data-restore]');
 const cacheButton = controls.querySelector('[data-cache]');
+controls.querySelector('[data-memory-health]').onclick=()=>{if(!memory?.openHealth||!flags.memory)result('请先启用拾忆');else void memory.openHealth().catch(e=>result(e.message));};
 const undoButton = controls.querySelector('[data-undo-music]');
 const undoMemoryButton=controls.querySelector('[data-undo-memory]');
 const clearMemoryUndoButton=controls.querySelector('[data-clear-memory-undo]');
@@ -1253,7 +1254,7 @@ cacheButton.onclick = () => withDataOperation(async () => {
   const key = scope();
   if (!key) throw Error('请先打开一个聊天');
   const rebuilt = memory?.clearDerivedCaches
-    ? await memory.clearDerivedCaches()
+    ? await memory.clearDerivedCaches(key)
     : (await Promise.all([clearIndex(key), clearLexicalCache(key)])).every(Boolean);
   if (rebuilt === false) throw Error('当前无法清理浏览器索引，请重试');
   result('已清理当前聊天的派生索引。后续检索时会自动重建。');

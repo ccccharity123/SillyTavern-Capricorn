@@ -114,7 +114,7 @@ export function createMessageCatalog({ context, scope, last, read, clock = Date.
     return list;
   }
 
-  function snapshot({ reconcile = false } = {}) {
+  function snapshot({ reconcile = false, forceReconcile = false } = {}) {
     const host = context();
     bind(host);
     const id = scope();
@@ -127,7 +127,7 @@ export function createMessageCatalog({ context, scope, last, read, clock = Date.
         confirmedScope !== id && live[0] === firstMessage && live[max] === tailMessage) {
       throw Error('新聊天的消息尚未就绪，请重试');
     }
-    let full = !trusted || needsFull || currentScope !== id || native !== live || reconcile && clock() - lastCheck >= reconciliationInterval;
+    let full = !trusted || needsFull || currentScope !== id || native !== live || forceReconcile || reconcile && clock() - lastCheck >= reconciliationInterval;
     if (removed || max < finalFloor) {
       const tailRemoved = max === finalFloor - 1 && live?.[max] === penultimateMessage && sameStamp(penultimate, nativeStamp(live?.[max]));
       full ||= !tailRemoved;

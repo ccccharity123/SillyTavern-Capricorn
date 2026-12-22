@@ -43,7 +43,7 @@ export function createRetrieval() {
     if (worker) return worker;
     if (Date.now() < retryAt || typeof Worker === 'undefined') return null;
     try {
-      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0-rc.12', import.meta.url), { type: 'module' });
+      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0-rc.16', import.meta.url), { type: 'module' });
       worker = candidate;
       candidate.onmessage = ({ data }) => {
         const request = pending;
@@ -221,6 +221,15 @@ export function createRetrieval() {
     });
   }
 
+  function inspect(scope,revision,guard=()=>{}){
+    return task(true,guard,check=>inWorker(check,async send=>{
+      const value=await send({type:'inspect',scope,revision});
+      if(!['ok','unverified','absent','stale','corrupt','changed','unavailable'].includes(value?.status))
+        throw Error('无效索引检查结果');
+      return value;
+    }));
+  }
+
   async function clear(scope) {
     stop();
     retryAt = 0;
@@ -238,5 +247,5 @@ export function createRetrieval() {
       lastMs + 'ms；已提交 ' + warmed.blocks + ' 块 / ' + warmed.documents + ' 文档，复用 ' + warmed.reused + ' 块';
   }
 
-  return { scores, warm, warmBlocks, top, topBlocks, stop, clear, info, metrics: () => ({ ...warmed, failures, fallbacks, invalidSnapshots, lastMs }) };
+  return { scores, warm, warmBlocks, top, topBlocks, inspect, stop, clear, info, metrics: () => ({ ...warmed, failures, fallbacks, invalidSnapshots, lastMs }) };
 }

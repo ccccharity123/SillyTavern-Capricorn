@@ -1,3 +1,4 @@
+import {inspectMemoryHealth,checkpointHealth,storageHealth} from './memory-health.js?v=4.8.0-rc.16';
 import {createCheckpointThrottle} from './memory-checkpoints.js?v=4.8.0-rc.15';
 import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
 import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.9';
@@ -6,7 +7,7 @@ import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.0-rc.
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.6';
 import {chapterGroups} from './layers.js?v=4.8.0-rc.13';
 import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js';
-import { sameSources, createScanRetry, auditMemory, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
+import { sameSources, createScanRetry, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
 import {createReviewCheckpoint,recoverReviewCheckpoints} from './review-checkpoint.js?v=4.8.0-rc.12';
 import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
 import { stripTheater } from './legacy-content.js';
@@ -21,7 +22,7 @@ import {createMigration,embedBatch,vectorScope} from './migration.js';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js?v=4.8.0-rc.13';
 import {createMemoryData} from './memory-data.js?v=4.8.0-rc.13';
-import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.11';
+import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.16';
 import {appendMemoryProvenance} from './memory-provenance.js';
 import {sceneQuery} from './scene.js';
 import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.0-rc.5';
@@ -30,7 +31,7 @@ import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
 import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.13';
-import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.12';
+import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.16';
 import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
 import {table,traces,fuzzy} from './traces.js';
@@ -811,17 +812,17 @@ export async function startMemory(shared) {
     },350);
   }
   hostDocument.addEventListener?.('input',onDraftInput);
-  let warmKey='', warmCorpusRevision=null, warmStatus='等待空闲', warming=false, warmRetryAt=0;
+  let warmKey='', warmCorpusRevision=null, warmStatus='等待空闲', warming=false, warmRetryAt=0, warmEpoch=0;
   function warmLocal(id,messages,cfg){
     if(shared.flags.memory===false||warming||Date.now()<warmRetryAt||generation||hostDocument.hidden||state.open||state.queue.length||cfg.engine!=='hybrid'||state.routeMode!=='unified'||typeof Worker==='undefined')return;
-    const revision=archiveRevision, sourceVersion=state.messageVersion?.();
+    const revision=archiveRevision, sourceVersion=state.messageVersion?.(), epoch=warmEpoch;
     const key=JSON.stringify([id,revision,sourceVersion,persistedTableRevision,cfg.weaveMode,cfg.weaveKinds,cfg.layers]);
     if(key===warmKey)return;
     warming=true;
     const run=async task=>{try{
       const guard=()=>{
         task?.check();
-        if(state.disposed||generation||identity()!==id||archiveRevision!==revision||hostDocument.hidden||sourceVersion!==state.messageVersion?.())throw Error('预热已过期');
+        if(state.disposed||generation||state.open||epoch!==warmEpoch||identity()!==id||archiveRevision!==revision||hostDocument.hidden||sourceVersion!==state.messageVersion?.())throw Error('预热已过期');
       };
       guard();
       const view=readMemory(messages), rows=view.summaries();
@@ -1264,14 +1265,9 @@ export async function startMemory(shared) {
       draftRestoreVersion=undefined;draftStatus='本聊天检查点已清除';
       notice('本聊天本地审核草稿已清除');
     });
-    const audit=button('记忆健康检查',async()=>{
-      messageCatalog.invalidate();
-      const source=messageCatalog.snapshot({reconcile:true});
-      const data=vars().shiyi_v01||{};
-      const report=auditMemory(data,floor=>{const m=source.get(floor);return m&&sourceKey(m);});
-      check(id);
-      const duplicates=report.duplicates.slice(0,15).map(floors=>'第 '+floors.slice(0,20).join('、')+' 楼').join('\n');
-      await uiAlert('有效 '+report.active+' 条\n已删除 '+report.deleted+' 条\n来源不匹配 '+report.inactive+' 条\n格式或来源字段待核对 '+report.invalid+' 条\n内容重复 '+report.duplicates.length+' 组（仅提示，不自动删除）'+(duplicates?'\n'+duplicates:''),{doc:hostDocument,title:'拾忆健康检查'});
+    const audit=button('记忆健康中心',async()=>{
+      state.closeModal?.();await openHealth(id);
+      if(identity()===id&&!state.open)await manage();
     });
     function refreshBatches(data){
       options=availableBatches(data,id);
@@ -1323,6 +1319,95 @@ export async function startMemory(shared) {
         if(!trash&&hasOwn(active,k))priorityControl(row,k,r,meta,index);
         list.append(row);}}
     search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{page=0;selected.clear();render();},180);};filter.onchange=()=>{clearTimeout(searchTimer);page=0;selected.clear();render();};previous.onclick=()=>{page=Math.max(0,page-1);render();};more.onclick=()=>{page++;render();};batch.onclick=()=>remove([...selected]).catch(error);const priorityHint=hostDocument.createElement('p');priorityHint.className='shiyi-muted';priorityHint.textContent='重要性仅影响凝忆智能 / 深度模式的召回与摘录，星标优先，完整摘要始终保留。';container.append(search,filter,stats,priorityHint,audit,clearDrafts,batch,batches,recover,list,previous,more);render();try{await modal('拾忆 · 剧情档案',container,[{label:'关闭',value:'close'}]);}finally{clearTimeout(searchTimer);}
+  }
+  async function openHealth(id=identity()){
+    if(state.open)return;
+    if(!id)return notice('请先打开聊天');
+    if(generation)return notice('请在本轮生成完成后检查');
+    const D=hostDocument,box=D.createElement('div'),summary=D.createElement('p'),details=D.createElement('div'),indexLine=D.createElement('p'),storageLine=D.createElement('p'),backupLine=D.createElement('p');
+    summary.setAttribute('role','status');summary.style.whiteSpace='pre-wrap';
+    const refresh=D.createElement('button'),repair=D.createElement('button');
+    refresh.textContent='重新检查';repair.textContent='清理并重建派生索引';
+    let ticket=0,closed=false,running=false;
+    const onScreen=n=>!closed&&n===ticket&&!state.disposed&&identity()===id;
+    const kinds={invalid:'格式待核对',oldVersion:'旧剧情版本',missingSource:'来源楼层缺失',unverifiedSource:'来源未能确认',inferredSource:'旧格式，可推断来源',
+      duplicate:'重复候选',orphanMetadata:'孤立便签',invalidMetadata:'元数据待核对'};
+    const indexLabels={ok:'当前语料版本及全部分片通过结构核验',unverified:'分片结构正常，当前语料版本未能确认',absent:'暂无持久分片（短聊天或尚未预热）',stale:'索引版本较旧，等待自动重建',
+      corrupt:'索引结构异常，可清理后重建',changed:'检查期间索引已更新，请重试',unavailable:'存储或后台线程不可用',busy:'后台线程忙或不可用，请稍后检查'};
+    const size=bytes=>bytes>=1024*1024?(bytes/(1024*1024)).toFixed(2)+' MiB':Math.ceil(bytes/1024)+' KiB';
+    async function run(){
+      if(running||closed)return;
+      running=true;refresh.disabled=repair.disabled=true;
+      const n=++ticket;details.replaceChildren();
+      summary.textContent='正在核对当前聊天…';indexLine.textContent='索引：等待检查';backupLine.textContent='本地备份：等待检查';storageLine.textContent='浏览器容量：等待检查';
+      try{
+        check(id);if(generation)throw Error('请等待本轮生成完成');
+        // Explicit inspection only: full source reconciliation is never added to the tick loop.
+        const source=messageCatalog.snapshot({forceReconcile:true}), data=vars().shiyi_v01||{};
+        check(id);
+        const report=inspectMemoryHealth(data,floor=>{const m=source.get(floor);return m&&sourceKey(m);},{trusted:source.trusted});
+        const t=report.totals;
+        summary.textContent=`共 ${report.recordCount} 条 · 当前版本 ${t.active} · 手动 ${t.manual} · 已删除 ${t.deleted}
+旧版本 ${t.oldVersion} · 缺失来源 ${t.missingSource} · 未确认来源 ${t.unverifiedSource}
+格式待核对 ${t.invalid} · 可推断旧格式 ${t.inferredSource} · 重复候选 ${t.duplicateGroups} 组
+孤立便签 ${t.orphanMetadata} · 元数据异常 ${t.invalidMetadata} · 回收站 ${report.trashCount} · 修订历史 ${report.historyCount}
+摘要标题及正文约 ${size(report.textBytes)}（非存储实际占用）`;
+        for(const issue of report.issues){
+          const row=D.createElement('div');row.className='shiyi-history-item';
+          const label=D.createElement('p');label.textContent=(kinds[issue.kind]||issue.kind)+' · '+(Number.isSafeInteger(issue.floor)?'第 '+issue.floor+' 楼 · '+issue.key:issue.key)+(issue.group?' · 重复组 '+issue.group:'');
+          row.append(label);
+          // For old branch records, do not jump to a different current version as if it were evidence.
+          details.append(row);
+        }
+        if(report.issues.length===120){const hint=D.createElement('p');hint.textContent='最多展示 120 项候选，统计包含全部记录。';details.append(hint);}
+        const sourceVersion=state.messageVersion?.(), revision=archiveRevision;
+        let expected=null;
+        try{const cfg=config();if(cfg.engine==='hybrid'&&state.routeMode==='unified'&&source.trusted)expected=indexRevision(readMemory({source}),cfg);}catch{/* Malformed source records must not hide the diagnostic already computed. */}
+        const valid=()=>{check(id);if(!onScreen(n)||generation||sourceVersion!==state.messageVersion?.()||archiveRevision!==revision)throw Error('检查已过期，请重新检查');};
+        const safe=async(promise,apply,fallback,timeout=0)=>{
+          let timer;
+          try{const work=promise();const value=await (timeout?Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('检查超时')),timeout);})]):work);if(onScreen(n))apply(value);}
+          catch{if(onScreen(n))fallback();}finally{clearTimeout(timer);}
+        };
+        await Promise.all([
+          safe(()=>retrieval.inspect(id,expected,valid),value=>{try{valid();indexLine.textContent='索引：'+(indexLabels[value?.status]||indexLabels.busy)+(value?.documents!=null?`（${value.documents} 文档 / ${value.pages} 块）`:'')+(value?.status==='corrupt'?' · '+({manifest:'目录元数据',page:'分片'+(value.page??''),count:'文档数',directory:'词项及页引用'})[value.reason]:'');}catch{indexLine.textContent='索引：检查已过期，请重新检查';}},()=>{indexLine.textContent='索引：检查未完成，可稍后重试';}),
+          safe(()=>shared.checkpoints?.list(id),rows=>{
+            const h=checkpointHealth(rows);
+            backupLine.textContent=h.status==='unavailable'?'本地备份：不可用':`本地备份：${h.versions} 份 / 3；可验证 ${h.valid} 份；已核验内容 ${size(h.knownBytes)} / 12 MiB`+(h.status==='corrupt'?'；存在损坏版本，请在备份管理中核对':'');
+          },()=>{backupLine.textContent='本地备份：读取失败，原数据未修改';},5000),
+          safe(()=>hostWindow.navigator.storage?.estimate?.(),estimate=>{
+            const h=storageHealth(estimate);
+            storageLine.textContent=h.status==='unavailable'?'浏览器容量：未知':`站点估算容量：${size(h.usage)} / ${size(h.quota)}（${Math.round(h.ratio*100)}%，整个站点而非拾忆专用）`+(h.status==='high'?'；空间紧张，请先导出重要数据':h.status==='warning'?'；建议关注剩余空间':'');
+          },()=>{storageLine.textContent='浏览器容量：未知';},5000)
+        ]);
+        if(onScreen(n)){
+          const draft=drafts.read(id);
+          let undo;try{undo=restoreJournal.read(id)?'有撤销记录':'暂无';}catch{undo='读取失败，未修改';}
+          backupLine.textContent+='；审核草稿 '+(draft.ok?draft.rows.length+' 条':'读取失败')+'；导入撤销 '+undo;
+        }
+      }catch(e){if(onScreen(n))summary.textContent='检查未完成：'+e.message;}
+      finally{if(onScreen(n)){refresh.disabled=repair.disabled=false;}running=false;}
+    }
+    refresh.onclick=()=>void run();
+    repair.onclick=async()=>{
+      if(running||closed)return;
+      running=true;repair.disabled=refresh.disabled=true;
+      try{
+        check(id);
+        if(!await uiConfirm('只清理当前聊天的派生检索索引和词法缓存。源摘要、旧版本、回收站、备份、世界书、音乐和外观均保留。后续检索自动重建。',{doc:D,title:'安全重建索引',confirmText:'清理派生索引'}))return;
+        if(closed)return;check(id);
+        repair.disabled=refresh.disabled=true;
+        const ok=await state.clearDerivedCaches(id);
+        check(id);
+        if(!closed){indexLine.textContent=ok?'索引：已清理，后续按需重建':'索引：部分清理未完成，可重试';notice(ok?'已清理派生索引':'索引清理未完整完成');}
+      }catch(e){if(!closed)notice('操作失败：'+e.message);}
+      finally{running=false;if(!closed){repair.disabled=refresh.disabled=false;}}
+    };
+    const hint=D.createElement('p');hint.textContent='检查不修改记忆。旧版本和重复候选可能是正常剧情分支；仅可手动清理派生索引。';
+    box.append(hint,summary,indexLine,backupLine,storageLine,refresh,repair,details);
+    const opened=modal('拾忆 · 数据健康中心',box,[{label:'关闭',value:'close'}]);
+    void run();
+    try{await opened;}finally{closed=true;ticket++;}
   }
   async function castReview(){
     if(state.open)return;
@@ -1686,7 +1771,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.1</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.2</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1883,9 +1968,11 @@ export async function startMemory(shared) {
       changed();
     }
   });
-  state.clearDerivedCaches=()=>serial(async()=>{
-    const id=identity();
+  state.openHealth=openHealth;
+  state.clearDerivedCaches=(id=identity())=>serial(async()=>{
     if(!id)throw Error('请先打开聊天');
+    check(id);if(generation)throw Error('请等待本轮生成完成');
+    warmEpoch++;
     warmKey='';warmCorpusRevision=null;warmRetryAt=0;
     const [workerOK,lexicalOK]=await Promise.all([retrieval.clear(id),lexicalStore.clear(id)]);
     check(id);

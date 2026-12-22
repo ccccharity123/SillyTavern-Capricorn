@@ -116,3 +116,12 @@ test('same-length native array replacement during read is not published',()=>{
   assert.equal(f.catalog.metrics().revision,old.revision);
   f.hook(null);assert.equal(f.catalog.snapshot().get(1).message,'replacement');
 });
+test('manual full health reconciliation preserves unchanged revision and detects missed edit',()=>{
+ const f=fixture(1000),before=f.catalog.snapshot();
+ assert.strictEqual(f.catalog.snapshot({forceReconcile:true}),before);
+ f.edit(5,'manual health detected edit',false);
+ const after=f.catalog.snapshot({forceReconcile:true});
+ assert.equal(after.get(5).message,'manual health detected edit');
+ assert.strictEqual(after.get(7),before.get(7));
+ assert.deepEqual([...after.changesSince(before.revision)],[5]);
+});

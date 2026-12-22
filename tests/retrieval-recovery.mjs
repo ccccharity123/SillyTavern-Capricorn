@@ -21,7 +21,7 @@ function fixture(){
   await receive({...h,type:'commit'});
   return page;
  }
- return {pages,active:()=>active,build,top:()=>receive({scope,revision,type:'top',query:'池骋 海边',limit:10})};
+ return {pages,active:()=>active,build,inspect:(r=revision)=>receive({scope,revision:r,type:'inspect'}),top:()=>receive({scope,revision,type:'top',query:'池骋 海边',limit:10})};
 }
 test('corrupt bag frequencies reject cached query and rebuild from original docs',async()=>{
  const f=fixture();await f.build('g1');const baseline=await f.top();
@@ -65,4 +65,26 @@ test('client counts an invalid snapshot and allows a local fallback without work
   const fallback=await retrieval.topBlocks(()=>[{id:'one',search:'池骋 海边'}],'池骋',10);
   assert.equal(fallback.matches[0].id,'one');
  }finally{retrieval.stop();globalThis.Worker=original;}
+});
+
+test('explicit index audit verifies all bags and directory against reconstructed counts',async()=>{
+ const f=fixture();await f.build('g1');
+ assert.deepEqual(await f.inspect(),{status:'ok',documents:2,pages:1});
+ assert.equal((await f.inspect('old-revision')).status,'stale');
+ assert.equal((await f.inspect(null)).status,'unverified');
+ const term=f.active().directory.keys().next().value;f.active().directory.delete(term);
+ assert.deepEqual(await f.inspect(),{status:'corrupt',reason:'directory'});
+});
+test('explicit index audit flags missing page even when revision is stale',async()=>{
+ const f=fixture();await f.build('g1');f.pages.delete('g1:0');
+ assert.deepEqual(await f.inspect('other'),{status:'corrupt',reason:'page',page:1});
+});
+test('index health distinguishes absence, unavailable, and concurrent publication',async()=>{
+ const empty=createRetrievalWorker({active:async()=>null});
+ assert.deepEqual(await empty({type:'inspect',scope,revision}),{status:'absent'});
+ const denied=createRetrievalWorker({active:async()=>false});
+ assert.deepEqual(await denied({type:'inspect',scope,revision}),{status:'unavailable'});
+ const f=fixture();await f.build('g1');let reads=0;
+ const changing=createRetrievalWorker({active:async()=>++reads===1?f.active():{...f.active(),generation:'g2'},read:async()=>f.pages.get('g1:0')});
+ assert.deepEqual(await changing({type:'inspect',scope,revision}),{status:'changed'});
 });

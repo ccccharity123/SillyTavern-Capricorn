@@ -65,6 +65,43 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
     }
   }
 
+  // Explicit read-only audit: all pages, not just pages hit by a query.
+  // Reconstruct the bounded directory to detect missing as well as malformed entries.
+  async function inspect({id,scope,revision}){
+    const snapshot=await store.active(scope);
+    if(snapshot===false)return {status:'unavailable'};
+    if(snapshot==null)return {status:'absent'};
+    if(!validSnapshot(snapshot))return {status:'corrupt',reason:'manifest'};
+    const stale=revision!=null&&snapshot.revision!==revision;
+    const reconstructed={directory:new Map(),directorySize:0,tokens:0};
+    let documents=0;
+    const finish=async result=>{
+      const latest=await store.active(scope);
+      return latest===false?{status:'unavailable'}:latest?.generation!==snapshot.generation?{status:'changed'}:result;
+    };
+    for(const [ordinal,owner] of snapshot.pages.entries()){
+      const page=await store.read(scope,owner,ordinal);
+      if(page===false)return {status:'unavailable'};
+      if(!validPage(page))return finish({status:'corrupt',reason:'page',page:ordinal+1});
+      documents+=page.length;indexPage(reconstructed,page,ordinal);
+      if(ordinal%8===0)progress(id);
+    }
+    if(documents!==snapshot.documents)return finish({status:'corrupt',reason:'count'});
+    // Directory-free legacy snapshots are supported by full-scan recall.
+    if(snapshot.directory!=null){
+      if(!(snapshot.directory instanceof Map)||!reconstructed.directory||
+        snapshot.tokens!==reconstructed.tokens||snapshot.directory.size!==reconstructed.directory.size)
+        return finish({status:'corrupt',reason:'directory'});
+      for(const [term,expected] of reconstructed.directory){
+        const actual=snapshot.directory.get(term);
+        if(!validDirectoryEntry(actual,snapshot)||actual.df!==expected.df||
+          actual.pages.length!==expected.pages.length||actual.pages.some((p,i)=>p!==expected.pages[i]))
+          return finish({status:'corrupt',reason:'directory'});
+      }
+    }
+    return finish({status:stale?'stale':revision==null?'unverified':'ok',documents,pages:snapshot.pages.length});
+  }
+
   async function top({ id, scope, revision, query, limit }) {
     const snapshot = await store.active(scope);
     if (!snapshot || snapshot.revision !== revision) return null;
@@ -117,6 +154,8 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
   return async function receive(message) {
     const { type, scope, generation, block, revision } = message;
     switch (type) {
+      case 'inspect':
+        return inspect(message);
       case 'top':
         transient = [];
         return top(message);
