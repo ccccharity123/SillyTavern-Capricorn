@@ -1,10 +1,7 @@
-import { withoutDirectorNotes } from './context-clean.js';
-import { stripTheater } from './legacy-content.js?v=4.8.1';
+import { visibleStory } from './legacy-content.js?v=4.8.2';
 import { lastItem } from './compat.js';
-// Use a bounded slice of visible story text. Scene hints never become archive facts.
-const clean = (value, isUser) => stripTheater(isUser ? value : withoutDirectorNotes(String(value ?? '')))
-  .replace(/<(summary|table|bgm|摩羯纪要|摩羯留痕|状态栏|题材|thinking|think|analysis|reasoning|额外思考)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, '')
-  .trim();
+// Keep only visible prose; truncated machine blocks cannot become scene cues.
+const clean = (value,isUser) => (isUser?String(value??''):visibleStory(value)).trim();
 const normalize = text => text.normalize('NFKC').toLowerCase();
 const tail = (text, length) => Array.from(text).slice(-length).join('');
 const cue = /^(?:嗯+|哦+|好(?:了|的|吧)?|是吗|继续|那后来呢|后来呢?|然后呢?|那?[他她它](?:们)?呢)$/u;

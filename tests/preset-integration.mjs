@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extractSummary,summaryTitle,stripTheater} from '../legacy-content.js';
+import {extractSummary,summaryTitle,stripTheater,authoritativePayloads,visibleStory} from '../legacy-content.js';
 import {storyTimeLabel,parseStoryDate,dateKey} from '../story-calendar.js';
 import {sceneQuery} from '../scene.js';
 import {table,buildTraces,buildKnowledge} from '../traces.js';
@@ -55,4 +55,67 @@ test('V7 structured increments activate public entities and isolate cognition',(
  const rows={'1:a':{floor:1,value}};
  assert.equal(buildTraces(rows).length,2);
  assert.equal(buildKnowledge(rows)[0].public,false);
+});
+
+test('machine tags inside reasoning, director drafts, phone messages and Markdown examples are not canon',()=>{
+ const fake='<摩羯纪要><时间>2000年1月1日</时间><标题>假历史</标题><摘要>假</摘要></摩羯纪要><table>{"事件":[{"名称":"假"}]}</table><bgm>Fake - Artist</bgm>';
+ const actual='<table>{"事件":[{"名称":"归还"}]}</table>';
+ for(const wrap of [
+   s=>'<thinking>'+s+'</thinking>',s=>'<director>'+s+'</director>',
+   s=>'<image_think>'+s+'</image_think>',s=>'<chat owner="甲"><me>'+s+'</me></chat>',
+   s=>'\n```xml\n'+s+'\n```\n',s=>'`'+s+'`',
+ ]){
+  const text=canon+actual+'<bgm>Real - Artist</bgm>'+wrap(fake);
+  assert.equal(extractSummary(text),extractSummary(canon));
+  assert.deepEqual(table(text),table(actual));
+  assert.deepEqual(authoritativePayloads(text,['bgm']),['Real - Artist']);
+ }
+});
+test('nested noncanon, quoted attributes and truncated tails remain isolated',()=>{
+ const fake='<table>{"事件":[{"名称":"假"}]}</table><bgm>Fake - Artist</bgm>';
+ const trueTable='<table>{"事件":[{"名称":"真"}]}</table>';
+ const message='<万象剧场 标题="甲 > 乙"><万象剧场>'+fake+'</万象剧场>'+fake+'</万象剧场>'+canon+trueTable;
+ assert.equal(extractSummary(message),extractSummary(canon));
+ assert.deepEqual(table(message),table(trueTable));
+ assert.deepEqual(table(trueTable+'<thinking>'+fake),table(trueTable));
+ assert.equal(extractSummary(canon+'<摩羯纪要>不完整'),extractSummary(canon));
+ assert.deepEqual(authoritativePayloads(message,['bgm']),[]);
+ assert.equal(visibleStory('正文'+trueTable+'<table>未完'),'正文');
+});
+test('JSON literal closing tags and nested sample markup are not separate evidence',()=>{
+ const payload={事件:[{名称:'标签测试',内容:'字面 </table> 和 <bgm>Fake - Artist</bgm> 与 <摩羯纪要>假</摩羯纪要>'}]};
+ const text='<table>'+JSON.stringify(payload)+'</table><bgm>Real - Artist</bgm>';
+ assert.deepEqual(table(text),payload);
+ assert.equal(extractSummary(text),null);
+ assert.deepEqual(authoritativePayloads(text,['bgm']),['Real - Artist']);
+ assert.equal(table('<summary>标签例子 <table>{}</table></summary>'),null);
+ assert.equal(table('<table>{}</table><table>INVALID</table>'),null);
+ assert.deepEqual(table('<table>```json\n{}\n```</table>'),{});
+});
+test('custom summary tag and markers remain compatible; no invented date or title',()=>{
+ assert.equal(extractSummary('<记忆>正文</记忆>',{start:'<记忆>',end:'</记忆>'}),'正文');
+ assert.equal(extractSummary('[开始]正文[结束]',{start:'[开始]',end:'[结束]'}),'正文');
+ assert.equal(extractSummary('<thinking>[开始]伪造[结束]</thinking>',{start:'[开始]',end:'[结束]'}),null);
+ assert.equal(summaryTitle('<标题>未定日期</标题><摘要>正文</摘要>'),'未定日期');
+});
+test('preset diagnostics only report duplicate native modules within one active ordering group',()=>{
+ const custom='capricorn-v7-structured-ledger-v1',native='cap-output-table-v1';
+ const order1=[{identifier:custom,enabled:true}],order2=[{identifier:native,enabled:true}];
+ const settings={prompt_order:[{order:order1},{order:order2}]};
+ assert.deepEqual(presetCompatibility(settings).duplicates,[]);
+ assert.equal(presetCompatibility(settings).groups.length,2);
+ const gate=createPresetGate();gate.apply(settings,{memory:true,music:true});
+ assert.ok(order1[0].enabled&&order2[0].enabled);gate.restore();
+ order2.push({identifier:custom,enabled:true});
+ assert.deepEqual(presetCompatibility(settings).groups.map(g=>g.duplicates),[[],[native]]);
+ gate.apply(settings,{memory:true,music:true});
+ assert.equal(order2[0].enabled,false);assert.equal(order1[0].enabled,true);
+ gate.restore();assert.ok(order2[0].enabled);
+});
+test('mixed nested regions and ledger literals cannot close an enclosing thought or leak private summary data',()=>{
+ const fake='<table>'+JSON.stringify({认知:[{名称:'测试',客观事实:'</thinking> 私密'}]})+'</table>';
+ const thought='<thinking>'+fake+'<bgm>Fake - Artist</bgm></thinking>';
+ assert.deepEqual(authoritativePayloads(thought+canon+'<bgm>Real - Artist</bgm>',['bgm']),['Real - Artist']);
+ assert.equal(extractSummary('<summary>含私密嵌套'+fake+'</summary>'),null);
+ assert.equal(extractSummary(thought+canon),extractSummary(canon));
 });

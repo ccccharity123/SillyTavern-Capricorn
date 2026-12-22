@@ -1,4 +1,4 @@
-import {legacySummaryTime} from './legacy-content.js?v=4.8.1';
+import {legacySummaryTime} from './legacy-content.js?v=4.8.2';
 // Gregorian calendar parsing for explicit fictional dates only.
 // Date.UTC is used for validation and weekday calculation, never today's date.
 const digits='零一二三四五六七八九';

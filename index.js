@@ -2,9 +2,9 @@ import {createMemoryCheckpointStore,createIndexedCheckpointAdapter,checkpointAut
 import {createMemoryRestoreJournal} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { indexStoryTracks, groupStoryTracks } from './story-soundtrack.js';
 import { createScheduler, maintenancePriority } from './scheduler.js';
-import { mountPresetControls } from './preset.js?v=4.8.1';
+import { mountPresetControls } from './preset.js?v=4.8.2';
 import { mountGlobalRegexControl } from './regex-global.js';
-import { createGenerationLifecycle } from './generation-lifecycle.js?v=4.8.1';
+import { createGenerationLifecycle } from './generation-lifecycle.js?v=4.8.2';
 import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context.js?v=4.8.0-rc.10';
 import {
   createBackup, parseBackup, readStoredMemory, readStoredMusic, restoreAppearanceBackup,
@@ -13,14 +13,14 @@ import {
 } from './backup.js?v=4.8.0-rc.14';
 import { clearIndex } from './index-store.js';
 import { clearLexicalCache } from './lexical-store.js';
-import {fuzzy} from './traces.js?v=4.8.1';
+import {fuzzy} from './traces.js?v=4.8.2';
 import { createRecall } from './recall.js';
 import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.1';
-import { startMusic } from './music.js?v=4.8.1';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.2';
+import { startMusic } from './music.js?v=4.8.2';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
 import { mountSelects, nativeSelectsEnabled, refreshSelect, setNativeSelects } from './ui-select.js';
@@ -894,7 +894,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.8.1',
+    '摩羯座 4.8.2',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -914,7 +914,7 @@ health.append(copyHealth);
 copyHealth.onclick = async () => {
   // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
   const report = [
-    '摩羯座 4.8.1',
+    '摩羯座 4.8.2',
     '拾忆启动 '+Boolean(memory && flags.memory),
     '声屿启动 '+Boolean(music),
     '角色识别 '+(roleIdentity()?.source || '未就绪'),
