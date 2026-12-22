@@ -1,8 +1,10 @@
-import {castSelection,castNames,castDirect,castLine} from './cast-network.js?v=4.8.0-rc.9';
-import {summaryImportance,priorityEnabled,priorityBonus} from './memory-priority.js?v=4.8.0-rc.8';
-import {relevantContinuity} from './continuity.js?v=4.8.0-rc.7';
-import {planCausalContinuity} from './causal-recall.js?v=4.8.0-rc.18';
-import {planAgendaRecall} from './agenda-recall.js?v=4.8.0-rc.18';
+import {planWorldState} from './world-state.js?v=4.8.0-rc.20';
+import {eventPhase,phaseLabel} from './event-phase.js?v=4.8.0-rc.20';
+import {castSelection,castNames,castDirect,castLine} from './cast-network.js?v=4.8.0-rc.20';
+import {summaryImportance,priorityEnabled,priorityBonus} from './memory-priority.js?v=4.8.0-rc.20';
+import {relevantContinuity} from './continuity.js?v=4.8.0-rc.20';
+import {planCausalContinuity} from './causal-recall.js?v=4.8.0-rc.20';
+import {planAgendaRecall} from './agenda-recall.js?v=4.8.0-rc.20';
 import { hasOwn, lastItem } from './compat.js';
 import {chapters} from './layers.js?v=4.8.0-rc.13';
 import {selectForeshadow} from './foreshadow.js?v=4.8.0-rc.1';
@@ -88,7 +90,7 @@ export function createEntityDocCache(maxEntries=4000,maxChars=4000000){
   const cache=new Map();let chars=0;
   return {clear(){cache.clear();chars=0;},get(row,limit){
     const key=JSON.stringify([row.id,limit]);
-    const signature=JSON.stringify([row.kind,row.title,row.fields,row.body && !row.fields ? row.body : null,row.status,row.people,row.stateFloor,row.sources,limit?(transitionHistory(row,limit)||(row.history||[]).slice(-limit)):[]]);
+    const signature=JSON.stringify([row.kind,row.title,row.fields,row.body && !row.fields ? row.body : null,row.status,row.eventPhase,row.eventPhaseConflict,row.people,row.stateFloor,row.sources,limit?(transitionHistory(row,limit)||(row.history||[]).slice(-limit)):[]]);
     const old=cache.get(key);
     if(old?.signature===signature){cache.delete(key);cache.set(key,old);return old.doc;}
     if(old){chars-=old.size;cache.delete(key);}
@@ -111,10 +113,10 @@ export function transitionHistory(row,limit){
     if(!item?.changes||!Number.isSafeInteger(item.floor))continue;
     const changes=Object.entries(item.changes).filter(([,v])=>(typeof v==='string'&&v.trim()||Array.isArray(v)&&v.length)).sort(([a],[b])=>a.localeCompare(b));
     if(!changes.length)continue;
-    const signature=JSON.stringify([item.current===true,item.frame,changes]);
+    const signature=JSON.stringify([item.current===true,item.frame,item.eventPhase,changes]);
     if(signature===previous)continue;
     previous=signature;
-    history.push(item.floor+'楼｜'+(item.current?'当时状态':item.frame||'历史')+(item.when?' · '+item.when:'')+'：'+changes.map(([k,v])=>k+'：'+val(v)).join('；'));
+    history.push(item.floor+'楼｜'+(item.current?'当时状态':item.frame||'历史')+(item.eventPhase?' · '+phaseLabel[item.eventPhase]:'')+(item.when?' · '+item.when:'')+'：'+changes.map(([k,v])=>k+'：'+val(v)).join('；'));
   }
   return history.length?history.reverse():null;
 }
@@ -132,7 +134,8 @@ export function entityProjection(row,limit){
         people: row.fields?.人物 ? arr(row.fields.人物) : String(row.people || '').split(/[、，,]/u),
         floor: row.stateFloor,
       } : undefined;
-      const currentLine = `${row.kind}｜${row.title}：${fields}`;
+      const phase=eventPhase(row);
+      const currentLine = `${row.kind}｜${row.title}：${phase?'事件阶段：'+phaseLabel[phase]+'；':''}${fields}`;
       return {
         id: 'e:' + row.id, key: row.id, kind: 'entity', thread, ...entityScene(row),
         mainline: !!thread && threadStatus(status)==='active',
@@ -365,7 +368,7 @@ export function hybrid(rows, entities, query, opt = {}) {
   const maxChapterBudget=chapterCandidates.length?Math.floor(space*.18):0;
   const structured=opt.mode==='smart'||opt.mode==='deep';
   const causal=structured?planCausalContinuity(opt.causalEntities||[],opt.causalRows,opt.categories,query,opt.primaryQuery??query):{path:null,local:[]};
-  const causalEvidence=[],agendaEvidence=[];
+  const causalEvidence=[],agendaEvidence=[],worldEvidence=[];
   let causalPath=null;
   // A route is atomic: never label an incomplete sequence as a full path.
   const pathCap=causal.path?Math.floor(space*.30):0;
@@ -384,6 +387,18 @@ export function hybrid(rows, entities, query, opt = {}) {
     used+=cost('\n'+conflictLine);spent.conflict=cost('\n'+conflictLine);
     lines.push({kind:'conflict',line:conflictLine});
     for(const issue of conflictEvidence)details.push({id:issue.id,reason:'记忆待核对',sources:[issue.first.source,issue.second.source],group:'conflict',excerpt:false});
+  }
+  const world=structured?planWorldState(opt.causalEntities||[],opt.causalRows,opt.categories,opt.primaryQuery??query):[];
+  let worldLine='当前世界状态（最近有效明确记录；不推断未发生事件或未知状态）';
+  for(const item of world){
+    const next=worldLine+'\n'+item.line;
+    if(cost('\n'+next)>Math.min(Math.floor(space*.18),budget-used))continue;
+    worldLine=next;worldEvidence.push(item);
+  }
+  if(worldEvidence.length){
+    const size=cost('\n'+worldLine);used+=size;spent.world=size;
+    lines.push({kind:'world',line:worldLine});
+    for(const item of worldEvidence)details.push({id:item.id,reason:'明确当前状态',sources:item.sources,group:'world',excerpt:false});
   }
   const castEvidence=[];
   let castContent='人物关系网络（公开参与记录，不代表彼此知情；多人关系不拆成两两关系）';
@@ -440,7 +455,7 @@ export function hybrid(rows, entities, query, opt = {}) {
     lines.push({kind:'agenda',line:agendaLine});
     for(const item of agendaEvidence)details.push({id:item.id,reason:'明确事项状态',sources:item.sources,group:'agenda',excerpt:false});
   }
-  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+(spent.causal||0)+(spent.agenda||0)+(spent.conflict||0)+(spent.cast||0))/Math.max(1,space))));
+  for(const d of regular)take(d,Math.floor(space*shares[group(d)]*(d.pin?1:1-(maxChapterBudget+(spent.causal||0)+(spent.agenda||0)+(spent.world||0)+(spent.conflict||0)+(spent.cast||0))/Math.max(1,space))));
   let chapterSpent=0;
   const queryTerms=[...new Set(tokenize(query))];
   function chapterTake(d,cap){
@@ -495,6 +510,6 @@ export function hybrid(rows, entities, query, opt = {}) {
   let next=0;
   if(lines.length)content=header+'\n'+lines.map(d=>d.kind==='summary'?chronological[next++].line:d.line).join('\n');
   summaries.sort((a,b)=>(rows[a]?.sourceMessage??0)-(rows[b]?.sourceMessage??0));
-  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalPath,agendaEvidence,agendaCount:agendaEvidence.length,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,castCount:castEvidence.length,castAmbiguous:castWarning,
+  return {content,selected,summaries,details,echo,filtered,budget,allocation:spent,estimate:cost(content),causalEvidence,causalPath,agendaEvidence,agendaCount:agendaEvidence.length,worldEvidence,worldCount:worldEvidence.length,causalCount:causalEvidence.length,conflictCount:conflictEvidence.length,compressedCount,priorityCount,castCount:castEvidence.length,castAmbiguous:castWarning,
     historyReferenceCount:summaries.filter(key=>references.has('s:'+key)).length,threadCount:[...threads.keys()].filter(id=>picked.has(id)).length};
 }

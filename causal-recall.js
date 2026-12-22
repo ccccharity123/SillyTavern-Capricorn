@@ -1,4 +1,4 @@
-import {indexPlotLinks} from './plot-links.js?v=4.8.0-rc.6';
+import {indexPlotLinks} from './plot-links.js?v=4.8.0-rc.20';
 import {hasOwn} from './compat.js';
 
 const norm=value=>String(value??'').trim().normalize('NFKC').toLowerCase();

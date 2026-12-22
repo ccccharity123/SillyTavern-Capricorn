@@ -1,5 +1,6 @@
 import { hasOwn } from './compat.js';
 import {threadStatus} from './thread-status.js';
+import {eventMayBeCausal} from './event-phase.js?v=4.8.0-rc.20';
 
 const name=value=>typeof value==='string'?value.trim().normalize('NFKC'):'';
 export const plotTypes=['伏笔','约定','阶段目标','未完成事项'];
@@ -27,7 +28,7 @@ export function indexPlotLinks(rows,isActive=()=>true,sourceActive=()=>true) {
     const title=name(row.title);
     if(!title)continue;
     if(events.has(title))events.set(title,null);
-    else events.set(title,row);
+    else events.set(title,eventMayBeCausal(row)?row:null);
   }
   function add(from,to,label,owner,source){
     const key=JSON.stringify([from.id,to.id,label,owner.id,source]);
@@ -37,6 +38,7 @@ export function indexPlotLinks(rows,isActive=()=>true,sourceActive=()=>true) {
     links.get(from.id).push({row:to,label,ownerId:owner.id,ownerKind:owner.kind,source});
   }
   for(const row of active){
+    if(!eventMayBeCausal(row))continue;
     const fields=row.fields||{};
     for(const [field,[forward,reverse]] of Object.entries(labels)){
       const values=fields[field];

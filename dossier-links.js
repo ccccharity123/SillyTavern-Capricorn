@@ -1,3 +1,4 @@
+import {eventMayBeCausal} from './event-phase.js?v=4.8.0-rc.20';
 // Read-only links from already public, active dossier projections.
 const name = v => typeof v === 'string' ? v.trim().normalize('NFKC') : '';
 const kinds = new Set(['关系','事件','成长','伏笔']);
@@ -11,7 +12,7 @@ export function indexDossierLinks(entities = [], isActive = () => true, {recipro
     else people.set(key, row);
   }
   for (const row of entities) {
-    if (!kinds.has(row.kind) || !isActive(row)) continue;
+    if (!kinds.has(row.kind) || !isActive(row) || !eventMayBeCausal(row)) continue;
     // Only structured explicit participants, never substring or alias inference.
     const participants = row.fields?.人物;
     if (!Array.isArray(participants)) continue;

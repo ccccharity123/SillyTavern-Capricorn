@@ -26,6 +26,7 @@ export function createImportanceIndex(rows,entities,sourceRows,categories){
     if(!Array.isArray(timeline))continue;
     for(const item of timeline){
       if(!item.current||!sources.has(item.source)||sourceRows[item.source]?.floor!==item.floor)continue;
+      if(row.kind==='事件'&&item.eventPhase&&item.eventPhase!=='occurred'){prior.clear();continue;}
       const changes=item.changes||{},diff=new Set(),first=new Set();
       for(const [field,value] of Object.entries(changes)){
         if(!meaningful(value)){

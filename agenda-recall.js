@@ -1,8 +1,8 @@
 // Explicit public agenda continuity, independent of the model and real clock.
-import {plotType} from './plot-links.js?v=4.8.0-rc.6';
+import {plotType} from './plot-links.js?v=4.8.0-rc.20';
 import {threadStatus} from './thread-status.js';
 import {latestStoryClock,deadlineHint} from './story-calendar.js?v=4.8.0-rc.18';
-import {castFocus} from './cast-network.js?v=4.8.0-rc.9';
+import {castFocus} from './cast-network.js?v=4.8.0-rc.20';
 import {hasOwn} from './compat.js';
 const norm=v=>String(v??'').normalize('NFKC').trim().toLowerCase();
 const short=(v,max=100)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\r\n\p{Cc}\p{Cf}]/u.test(v);

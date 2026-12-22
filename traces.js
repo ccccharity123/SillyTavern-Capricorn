@@ -1,5 +1,6 @@
 import { stripTheater } from './legacy-content.js';
 import { hasOwn, lastItem } from './compat.js';
+import {explicitEventPhase,explicitMoment,phaseLabel} from './event-phase.js?v=4.8.0-rc.20';
 export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 export function fuzzy(text,q){const t=normalize(text);return String(q??'').trim().split(/\s+/).every(w=>{const n=normalize(w);if(!n||t.includes(n))return true;if(n.length<4)return false;let i=0;for(const c of t)if(c===n[i])i++;return i===n.length;});}
 export function table(text){const m=[...stripTheater(text).matchAll(/<(table|摩羯留痕)\s*>\s*([\s\S]*?)<\/\1\s*>/g)].pop();if(!m)return null;try{const v=JSON.parse(m[2].trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));return v&&typeof v==='object'&&!Array.isArray(v)?v:null;}catch{return null;}}
@@ -47,7 +48,7 @@ export function* traceContributions(key, { floor, value }) {
 }
 
 function newTrace() {
-  return { entry: null, order: null, sources: new Set(), history: [], relationshipTimeline: [], stateTimeline: [], restricted: false };
+  return { entry: null, order: null, sources: new Set(), history: [], relationshipTimeline: [], stateTimeline: [], phaseMoments:new Map(), restricted: false };
 }
 
 function applyTrace(state, contribution) {
@@ -60,9 +61,20 @@ function applyTrace(state, contribution) {
     if (!current || row.公开 !== true) return;
     state.restricted = false;
   }
+  const assertedPhase=kind==='事件'?explicitEventPhase(row):null;
+  const previousPhase=state.entry?.eventPhase||null;
+  const phase=current?(assertedPhase||previousPhase):assertedPhase;
+  // Crossing a phase boundary cannot promote planned details, participants,
+  // outcomes or causal links into facts. The old assertions remain in history.
+  if(current&&assertedPhase&&state.entry&&assertedPhase!==previousPhase&&
+      (previousPhase&&previousPhase!=='occurred'||assertedPhase!=='occurred')){
+    state.entry={id,kind,title,people:'',auto:true,fields:{},stateFloor:floor,
+      eventPhase:previousPhase,eventPhaseSource:state.entry.eventPhaseSource,eventPhaseFloor:state.entry.eventPhaseFloor,
+      eventPhaseMoment:state.entry.eventPhaseMoment,eventPhaseConflict:state.entry.eventPhaseConflict};
+  }
   const fields = Object.entries(row).filter(([name]) => name !== '叙事时态' && !unsafeKeys.has(name));
   state.sources.add(key);
-  const label = current && !when ? '' : `｜${frame}${when ? ` · ${when}` : ''}`;
+  const label = current && !when && !phase ? '' : `｜${frame}${phase?' · '+phaseLabel[phase]:''}${when ? ` · ${when}` : ''}`;
   state.history.push(`${floor}楼${label}：${fields.map(([name, content]) => `${name}：${describe(content)}`).join('；')}`);
   if (kind === '关系') {
     const changes = Object.fromEntries(fields.filter(([name, value]) =>
@@ -73,10 +85,10 @@ function applyTrace(state, contribution) {
   if (kind === '伏笔' || kind === '成长' || kind === '事件') {
     const relevant=kind==='伏笔'?['状态','变化','原因','结果','后果','约定','期限','触发条件','关联事件','前因事件','后续事件','类型','阶段','目标']:
       kind==='成长'?['状态','变化','原因','结果','后果','阶段','目标','能力','动机','领悟','关联事件','前因事件','后续事件']:
-      ['状态','变化','原因','结果','后果','触发条件','关联事件','前因事件','后续事件'];
+      ['状态','事件阶段','变化','原因','结果','后果','触发条件','关联事件','前因事件','后续事件'];
     const changes=Object.fromEntries(fields.filter(([name,value])=>relevant.includes(name)&&
       (typeof value==='string'&&value.trim()||Array.isArray(value)&&value.every(v=>typeof v==='string'))));
-    if(Object.keys(changes).length)state.stateTimeline.push({floor,source:key,frame,current,when,changes});
+    if(Object.keys(changes).length)state.stateTimeline.push({floor,source:key,frame,current,when,changes,...(phase?{eventPhase:phase}:{})});
   }
   if (!current) return;
   if (!state.entry) {
@@ -84,6 +96,19 @@ function applyTrace(state, contribution) {
     state.order = contribution;
   }
   const entry = state.entry;
+  if(assertedPhase){
+    const moment=explicitMoment(when);
+    const same=entry.eventPhaseMoment!=null&&moment!=null?entry.eventPhaseMoment===moment:entry.eventPhaseFloor===floor;
+    const priorMoment=moment!==null?state.phaseMoments.get(moment):null;
+    entry.eventPhaseConflict=!!(same&&(entry.eventPhaseConflict||entry.eventPhase&&entry.eventPhase!==assertedPhase)||
+      priorMoment&&(priorMoment.conflict||priorMoment.phase!==assertedPhase));
+    if(moment!==null){
+      state.phaseMoments.delete(moment);
+      state.phaseMoments.set(moment,{phase:assertedPhase,conflict:entry.eventPhaseConflict});
+      if(state.phaseMoments.size>64)state.phaseMoments.delete(state.phaseMoments.keys().next().value);
+    }
+    entry.eventPhase=assertedPhase;entry.eventPhaseSource=key;entry.eventPhaseFloor=floor;entry.eventPhaseMoment=moment;
+  }
   for (const [name, content] of fields) {
     if (typeof content === 'string' && content.trim()) entry.fields[name] = content;
     if (Array.isArray(content) && content.every(item => typeof item === 'string')) {
@@ -122,7 +147,7 @@ function renderTrace({ entry, order, sources, history, relationshipTimeline, sta
 // Full recomputation is the reference for mutations applied by the index.
 export function buildTraces(rows, hidden = {}) {
   const states = new Map();
-  for (const key of Object.keys(rows).sort((a, b) => rows[a].floor - rows[b].floor)) {
+  for (const key of Object.keys(rows).sort((a, b) => rows[a].floor - rows[b].floor || (a<b?-1:a>b?1:0))) {
     for (const contribution of traceContributions(key, rows[key])) {
       const { id } = contribution;
       if (hidden[id]) continue;
@@ -150,7 +175,7 @@ export function createTraceAccumulator() {
     state => ({
       ...state,
       entry: state.entry && { ...state.entry, fields: { ...state.entry.fields } },
-      sources: new Set(state.sources), history: state.history.slice(), relationshipTimeline: state.relationshipTimeline.slice(), stateTimeline: state.stateTimeline.slice(),
+      sources: new Set(state.sources), phaseMoments:new Map(state.phaseMoments), history: state.history.slice(), relationshipTimeline: state.relationshipTimeline.slice(), stateTimeline: state.stateTimeline.slice(),
     }),
     applyTrace, renderTrace);
 }

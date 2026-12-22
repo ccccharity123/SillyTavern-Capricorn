@@ -1,4 +1,5 @@
 import {hasOwn} from './compat.js';
+import {eventMayBeCausal} from './event-phase.js?v=4.8.0-rc.20';
 
 const generic=new Set(['哥哥','弟弟','姐姐','妹妹','妈妈','爸爸','老师','主人','他','她','你','我']);
 const kinds=new Set(['关系','事件','成长','伏笔']);
@@ -23,7 +24,7 @@ export function buildCastNetwork(entities,sourceRows){
   }
   const tokens=new Map([...canonical,...aliases].filter(([key])=>token(key)));
   for(const row of active){
-    if(!kinds.has(row.kind)||!Array.isArray(row.fields?.人物)||!row.sources.includes(row.participantSource)||
+    if(!kinds.has(row.kind)||!eventMayBeCausal(row)||!Array.isArray(row.fields?.人物)||!row.sources.includes(row.participantSource)||
       sourceRows[row.participantSource]?.floor!==row.participantFloor)continue;
     const labels=[...new Map(row.fields.人物.filter(valid).map(value=>[name(value),value.trim()])).values()];
     const ids=[],unresolved=[];

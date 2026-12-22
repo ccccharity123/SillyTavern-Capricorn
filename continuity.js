@@ -1,5 +1,6 @@
-import {traceContributions,isRestricted} from './traces.js?v=4.8.0-rc.7';
+import {traceContributions,isRestricted} from './traces.js?v=4.8.0-rc.20';
 import {parseStoryDate,dateKey} from './story-calendar.js';
+import {explicitEventPhase,phaseLabel,eventMayBeCausal} from './event-phase.js?v=4.8.0-rc.20';
 import {hasOwn} from './compat.js';
 
 const stable=new Set(['出生日期','生日','出生年份','出生地','血型']);
@@ -7,6 +8,7 @@ const dynamic={
   人物:new Set(['状态','身份','所在地','存活状态']),
   关系:new Set(['状态','类型']),
   物品:new Set(['持有者','所有者','归属']),
+  事件:new Set(['事件阶段']),
 };
 const norm=v=>String(v??'').normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ');
 const unknown=/^(?:未知|不详|未明确|未确认|待确认|不确定|暂无|无记录|[?？—-]+)$/u;
@@ -49,7 +51,9 @@ export function auditContinuity(entities,sourceRows,{limit=200,reviewed=[],sourc
       const entry=eligible.get(c.id);
       if(!entry||!entry.sources.has(key)||!c.current)continue;
       if(isRestricted(c.row)){entry.fields.clear();continue;}
-      for(const [field,raw] of Object.entries(c.row)){
+      const phase=c.kind==='事件'?explicitEventPhase(c.row):null;
+      const assignments=c.kind==='事件'?(phase?[['事件阶段',phaseLabel[phase]]]:[]):Object.entries(c.row);
+      for(const [field,raw] of assignments){
         const fixed=c.kind==='人物'&&stable.has(field);
         if(!fixed&&!dynamic[c.kind].has(field))continue;
         const value=fieldValue(field,raw);
@@ -75,8 +79,9 @@ export function auditContinuity(entities,sourceRows,{limit=200,reviewed=[],sourc
           continue;
         }
         const coincident=sameMoment(previous,point);
-        if(fixed||coincident){
-          const kind=fixed?'稳定属性变更':previous.time!==null&&previous.time===point.time?'同一明确时刻不同值':'同楼不同值';
+        const reversal=c.kind==='事件'&&previous.value===phaseLabel.occurred&&point.value===phaseLabel.planned;
+        if(fixed||coincident||reversal){
+          const kind=reversal&&!coincident?'已发生后回到计划（可能为重复事件）':fixed?'稳定属性变更':previous.time!==null&&previous.time===point.time?'同一明确时刻不同值':'同楼不同值';
           state.issue={id:reportId(c.id,field,kind,previous,point),entityId:c.id,title:entry.row.title,
             entityKind:c.kind,field,kind,first:previous,second:point};
         }else state.issue=null;
@@ -130,11 +135,11 @@ export function auditReferenceGaps(entities,sourceRows,reviewed=[]){
   const names=new Map(),ack=new Set(Array.isArray(reviewed)?reviewed:[]);
   const name=v=>typeof v==='string'?v.trim().normalize('NFKC'):'';
   for(const row of active)if(row.kind==='事件'){
-    const key=name(row.title);if(key)names.set(key,(names.get(key)||0)+1);
+    const key=name(row.title);if(key){const previous=names.get(key);names.set(key,previous===undefined&&eventMayBeCausal(row)?1:2);}
   }
   const result=[];
   for(const row of active){
-    if(typeof row.title!=='string'||row.title.length>100)continue;
+    if(typeof row.title!=='string'||row.title.length>100||!eventMayBeCausal(row))continue;
     const timeline=row.kind==='关系'?row.relationshipTimeline:row.stateTimeline;
     if(!Array.isArray(timeline))continue;
     for(const field of ['前因事件','后续事件','关联事件']){
