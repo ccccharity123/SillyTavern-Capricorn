@@ -36,7 +36,7 @@ import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
 import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.22';
-import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.24';
+import {createRetrieval} from './retrieval-client.js?v=4.8.0';
 import {unified} from './unified.js?v=4.8.0-rc.22';
 import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.0-rc.22';
 import {table,traces,fuzzy} from './traces.js';

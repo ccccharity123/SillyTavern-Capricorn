@@ -1,6 +1,6 @@
 {
   "name": "capricorn-tavern-extension",
-  "version": "4.8.0-rc.24",
+  "version": "4.8.0",
   "private": true,
   "type": "module",
   "scripts": {

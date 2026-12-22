@@ -1,9 +1,9 @@
 import { bm25 } from './hybrid.js';
-import { clearIndex } from './index-store.js?v=4.8.0-rc.24';
+import { clearIndex } from './index-store.js?v=4.8.0';
 import {
   RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS, RETRIEVAL_MAX_PAGES,
   addStats, corpusStats, documentBlocks, projectionSize, queryTerms, streamScores, retrievalBudget, topCandidates, yieldRetrieval,
-} from './retrieval-blocks.js?v=4.8.0-rc.24';
+} from './retrieval-blocks.js?v=4.8.0';
 
 export { RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS };
 
@@ -46,7 +46,7 @@ export function createRetrieval() {
     if (worker) return worker;
     if (Date.now() < retryAt || typeof Worker === 'undefined') return null;
     try {
-      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0-rc.24', import.meta.url), { type: 'module' });
+      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0', import.meta.url), { type: 'module' });
       worker = candidate;
       candidate.onmessage = ({ data }) => {
         const request = pending;

@@ -40,3 +40,16 @@ test('viewpoint does not use a string unselected-card sentinel',()=>{
   assert.equal(speakingCharacter({characterId:'-1',name2:'过期角色'}),'');
   assert.equal(speakingCharacter({groupId:'-1',characterId:0,characters:[{name:'当前角色'}]}),'当前角色');
 });
+test('published version is consistent in documentation, displayed labels and retrieval import chain',()=>{
+ const {version}=JSON.parse(read('manifest.json'));
+ assert.ok(read('README.md').includes('当前版本 **'+version+'（'));
+ assert.ok(read('CHANGELOG.md').includes('## v'+version+' —'));
+ assert.equal(read('index.js').split('摩羯座 '+version).length-1,2);
+ for(const [owner,dependency] of [
+  ['index.js','memory.js'],['memory.js','retrieval-client.js'],
+  ['retrieval-client.js','retrieval-worker.js'],['retrieval-client.js','retrieval-blocks.js'],
+  ['retrieval-worker.js','retrieval-blocks.js'],['retrieval-worker.js','shard-store.js'],
+  ['retrieval-client.js','index-store.js'],['index-store.js','shard-store.js'],
+  ['shard-store.js','retrieval-blocks.js'],
+ ]) assert.ok(read(owner).includes(dependency+'?v='+version+"'"),owner+' → '+dependency);
+});

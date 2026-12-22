@@ -1,4 +1,4 @@
-import { RETRIEVAL_MAX_PAGES, pageReference, pageKey, obsoletePages } from './retrieval-blocks.js?v=4.8.0-rc.24';
+import { RETRIEVAL_MAX_PAGES, pageReference, pageKey, obsoletePages } from './retrieval-blocks.js?v=4.8.0';
 
 const DATABASE = 'capricorn-retrieval-shards-v1';
 

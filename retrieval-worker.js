@@ -1,8 +1,8 @@
 import {
   RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS, RETRIEVAL_MAX_PAGES,
   addStats, blockScorer, blockStats, corpusStats, createBagCache, pageAnchor, pageKey, pageReference, projectionSize, queryTerms, readBags, retrievalBudget, topCandidates,
-} from './retrieval-blocks.js?v=4.8.0-rc.24';
-import { createShardStore } from './shard-store.js?v=4.8.0-rc.24';
+} from './retrieval-blocks.js?v=4.8.0';
+import { createShardStore } from './shard-store.js?v=4.8.0';
 
 function validPage(bags) {
   if (!Array.isArray(bags)||!bags.length||bags.length>RETRIEVAL_BLOCK_DOCS) return false;
