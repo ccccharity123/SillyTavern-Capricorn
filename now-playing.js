@@ -363,7 +363,7 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
       volumeButton.title = '音量 ' + percent;
     }
     const supports = audioState.volumeSupported !== false;
-    const hint = supports ? '' : '当前通道仅支持静音／恢复；滑块保留目标音量，实际音量请用设备音量键。iOS 可关闭后台播放优先后切歌。';
+    const hint = supports ? '' : '当前通道仅支持静音／恢复；滑块保留目标音量，实际音量请用设备音量键。iOS 固定原生直播放以优先保障音频会话。';
     if (volumeNote.textContent !== hint) volumeNote.textContent = hint;
     volumeSlider.title = supports ? '音量' : '目标音量（当前通道实际音量由系统控制）';
     // Keep a functional 0/100 mute toggle in the fallback instead of displaying

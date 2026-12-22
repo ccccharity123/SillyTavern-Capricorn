@@ -1,4 +1,4 @@
-import { createShardStore } from './shard-store.js?v=4.8.2';
+import { createShardStore } from './shard-store.js?v=4.8.3';
 
 // Legacy derived per-document cache. Old snapshot databases are left untouched.
 export function createIndexStore(factory = globalThis.indexedDB) {

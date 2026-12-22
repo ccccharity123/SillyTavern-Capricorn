@@ -1,4 +1,5 @@
-import { authoritativePayloads } from './legacy-content.js?v=4.8.2';
+import { authoritativePayloads } from './legacy-content.js?v=4.8.3';
+import { createPlaybackRecovery } from './music-lifecycle.js?v=4.8.3';
 import { createPlaybackCheckpoint } from './music-checkpoint.js';
 import { createBgmIndex } from './bgm-index.js';
 import { commitMusicBackup, undoMusicImport } from './backup.js?v=4.7.0-rc.2';
@@ -7,7 +8,7 @@ import { icon } from './icons.js';
 import { closeLibraryMenus, libraryButton, libraryMenu } from './ui-library.js';
 import { lastItem } from './compat.js';
 /* 声屿 v0.8 | TavernHelper 全局脚本。仅本地歌单；不提供未授权网易云登录/音源。 */
-import { mountNowPlaying } from './now-playing.js';
+import { mountNowPlaying } from './now-playing.js?v=4.8.3';
 import { uiAlert, uiConfirm, uiPrompt, uiToast } from './ui-dialog.js';
 export async function startMusic(shared){
 'use strict';
@@ -96,16 +97,16 @@ const mediaSession=W.navigator?.mediaSession||window.navigator?.mediaSession||nu
 const mediaMetadataCtor=W.MediaMetadata||window.MediaMetadata;
 const systemAudioSession=W.navigator?.audioSession||window.navigator?.audioSession;
 let previousSessionType=null, sessionError='', lifecycleLog=[];
-function logLifecycle(event){lifecycleLog.push(new Date().toISOString().slice(11,23)+' '+event+' | '+D.visibilityState+' | paused='+activeAudio.paused+' | t='+activeAudio.currentTime.toFixed(1)+' | session='+(systemAudioSession?.type||'unsupported'));if(lifecycleLog.length>24)lifecycleLog.shift()}
-function requestPlaybackSession(){try{if(systemAudioSession){if(previousSessionType===null)previousSessionType=systemAudioSession.type;systemAudioSession.type='playback';sessionError=systemAudioSession.type==='playback'?'':'宿主未接受 playback 类型'}}catch(e){sessionError=String(e?.message||e)}}
+function logLifecycle(event){lifecycleLog.push(new Date().toISOString().slice(11,23)+' '+event+' | '+D.visibilityState+' | paused='+activeAudio.paused+' | t='+activeAudio.currentTime.toFixed(1)+' | session='+(systemAudioSession?.type||'unsupported')+'/'+(systemAudioSession?.state||'unknown')+' | focus='+String(D.hasFocus?.()));if(lifecycleLog.length>40)lifecycleLog.shift()}
+function requestPlaybackSession(){try{if(systemAudioSession){if(systemAudioSession.state==='interrupted')return;if(previousSessionType===null)previousSessionType=systemAudioSession.type;if(systemAudioSession.type!=='playback')systemAudioSession.type='playback';sessionError=systemAudioSession.type==='playback'?'':'宿主未接受 playback 类型'}}catch(e){sessionError=String(e?.message||e)}}
 function releasePlaybackSession(){try{if(systemAudioSession&&previousSessionType!==null&&systemAudioSession.type==='playback')systemAudioSession.type=previousSessionType}catch{}previousSessionType=null}
 const fallbackArtwork=new URL('./sound-isle-cover.png',import.meta.url).href;
 const isAppleMobile=/iPhone|iPad|iPod/.test(W.navigator.userAgent)||(W.navigator.platform==='MacIntel'&&W.navigator.maxTouchPoints>1);
 // A native HTMLAudioElement is much more likely to keep iOS background media alive
 // than a Web Audio graph, which the operating system may suspend when backgrounded.
-// Users can opt out when they prefer in-page Web Audio volume adjustment.
-// New preference key: old default-on setting must not silently disable volume.
-const backgroundPriority=()=>db.settings.audioBackgroundPreference!==false;
+// iOS cannot use the Web Audio volume path reliably. Keep recovery enabled there
+// without rewriting older saved preferences used on other platforms.
+const backgroundPriority=()=>isAppleMobile||db.settings.audioBackgroundPreference!==false;
 // iOS WebKit may report a running graph while cross-origin media produces silence.
 // Prefer direct media playback on Apple mobile, even when software volume is unavailable.
 const preferNativeAudio=()=>isAppleMobile||backgroundPriority();
@@ -257,29 +258,32 @@ function updateMedia(){
  try{mediaSession.playbackState=audio.paused?'paused':'playing'}catch{}
  updatePosition();
 }
-let hiddenAt=0, retriedHidden=false;
-function recoverHiddenPause(){
-  if(!D.hidden||!hiddenAt||Date.now()-hiddenAt>1800||retriedHidden||!backgroundPriority()
-    ||disposed||manualPause||resolving||!started||!playing||!audio.paused||audio.ended||audio.error
-    ||systemAudioSession?.state==='interrupted')return;
-  retriedHidden=true;
-  requestPlaybackSession();
-  logLifecycle('hidden pause retry');
-  audio.play().catch(e=>logLifecycle('retry '+e.name));
-}
-function onMediaVisibility(){
+// iOS TT/WKWebView may dispatch pause before visibilitychange, or only blur/focus.
+const recovery=createPlaybackRecovery({
+ read:()=>({key:playEpoch,eligible:!disposed&&backgroundPriority()&&!manualPause&&!resolving&&started&&!!playing&&!!audio.getAttribute('src')&&!audio.ended&&!audio.error&&targetVolume()>0,
+   paused:audio.paused,hidden:D.hidden,focused:D.hasFocus?.(),interrupted:systemAudioSession?.state==='interrupted'}),
+ play:()=>{requestPlaybackSession();applyGain(1);return audio.play();},
+ log:logLifecycle,
+});
+function onLifecycle(kind){
  if(disposed)return;
- if(!D.hidden){hiddenAt=0;retriedHidden=false}
- else if(!hiddenAt&&!audio.paused)hiddenAt=Date.now();
- logLifecycle('visibilitychange');if(!audio.paused&&!resolving){requestPlaybackSession();if(D.hidden)applyGain(1);else if(activeAudio===graphAudio)void unlockAudio();}updateMedia();storePlayback();if(!D.hidden)updateMini()}
-D.addEventListener('visibilitychange',onMediaVisibility);
-// pageshow/resume can run when the WebView is restored; no forced autoplay
-// because app termination and OS media interruptions are controlled by the host.
-const onMediaRestore=()=>{if(!disposed){logLifecycle('restore');mediaKey='';onMediaVisibility();}};
-const onMediaPageHide=()=>{if(!disposed){logLifecycle('pagehide');if(!audio.paused){requestPlaybackSession();applyGain(1);updateMedia()}storePlayback()}};
-W.addEventListener('pagehide',onMediaPageHide);
-W.addEventListener('pageshow',onMediaRestore);
-D.addEventListener('resume',onMediaRestore);
+ logLifecycle(kind);
+ recovery.notify(kind);
+ // A healthy element must never be reloaded/moved or have its session rewritten.
+ if(!manualPause&&!audio.paused&&!resolving){
+   requestPlaybackSession();
+   if(D.hidden||kind==='blur')applyGain(1);
+   else if(activeAudio===graphAudio&&(kind==='focus'||kind==='visibility'||kind==='resume'||kind==='pageshow'))void unlockAudio();
+ }
+ updateMedia();if(['visibility','pagehide','freeze','blur'].includes(kind))storePlayback();if(!D.hidden)updateMini();
+}
+const lifecycleEvents=[
+ [D,'visibilitychange','visibility'],[W,'blur','blur'],[W,'focus','focus'],
+ [W,'pagehide','pagehide'],[W,'pageshow','pageshow'],[D,'freeze','freeze'],[D,'resume','resume'],
+ [systemAudioSession,'statechange','session'],
+].filter(([target])=>typeof target?.addEventListener==='function').map(([target,event,kind])=>{
+ const callback=()=>onLifecycle(kind);target.addEventListener(event,callback);return [target,event,callback];
+});
 
 function rememberPlay(t){db.recent=db.recent.filter(x=>x.id!==t.id);db.recent.unshift({id:t.id,title:t.title,artist:t.artist,at:Date.now()});db.recent=db.recent.slice(0,100);save()}
 let fullPlayer;
@@ -441,10 +445,12 @@ function trace(msg){playbackLog.push(String(msg));if(playbackLog.length>40)playb
 let fadeGain=1;
 function targetVolume(){return Number.isFinite(+db.settings.volume)?Math.max(0,Math.min(1,+db.settings.volume)):0.8}
 function applyGain(g){fadeGain=g;const v=targetVolume()*g;if(activeAudio===graphAudio&&gainNode){gainNode.gain.value=v;graphAudio.volume=1;graphAudio.muted=false}else{try{nativeAudio.volume=v}catch{}nativeAudio.muted=targetVolume()===0}}
-function fadeTo(to,ms,epoch){if(D.hidden){applyGain(to);return Promise.resolve(true)}const from=fadeGain,start=Date.now();return new Promise(resolve=>{function step(){if(disposed||epoch!==playEpoch)return resolve(false);const x=Math.min(1,(Date.now()-start)/ms);applyGain(from+(to-from)*x);if(x<1&&!D.hidden)setTimeout(step,20);else if(x<1){applyGain(to);resolve(true)}else resolve(true)}step()})}
+const directMobilePlayback=()=>isAppleMobile&&activeAudio===nativeAudio;
+function fadeTo(to,ms,epoch){if(D.hidden||directMobilePlayback()){applyGain(to);return Promise.resolve(true)}const from=fadeGain,start=Date.now();return new Promise(resolve=>{function step(){if(disposed||epoch!==playEpoch)return resolve(false);const x=Math.min(1,(Date.now()-start)/ms);applyGain(from+(to-from)*x);if(x<1&&!D.hidden)setTimeout(step,20);else if(x<1){applyGain(to);resolve(true)}else resolve(true)}step()})}
 function syncNativeLoop(){audio.loop=playMode==='one';}
-function clearAudio(){audio.pause();audio.removeAttribute('src');audio.load();started=false}
+function clearAudio(){recovery.cancel();audio.pause();audio.removeAttribute('src');audio.load();started=false}
 function stopPlaybackWork(){
+  recovery.cancel();
   playbackTasks.cancel();
   playEpoch++;
   resolving=false;
@@ -482,7 +488,7 @@ async function playQueued(index,resumeAt=0,preferOnline=false){
  if(!audio.paused&&!audio.ended){await fadeTo(0,320,epoch);if(!alive())return;}
  resumePosition=resumeAt;playing=t;audioError='';actualQuality='';playbackLog=[];coverState='未检查';clearAudio();render();
  const deadline=Date.now()+95000;
- async function candidate(url,quality,forceNative=false){if(!alive())return false;clearAudio();if(!await chooseAudio(alive,forceNative))return false;syncNativeLoop();applyGain(D.hidden?1:0);audio.src=url;actualQuality=quality;trace('正在加载：'+quality);try{await attemptPlay(Math.max(1,Math.min(12000,deadline-Date.now())),signal);if(!alive())return false;if(resumeAt>0&&Number.isFinite(audio.duration))audio.currentTime=Math.min(resumeAt,audio.duration);resumePosition=0;started=true;void fadeTo(1,650,epoch);return true}catch(e){if(!alive())return false;if(e.name==='NotAllowedError'){trace('音源已准备，请再次点击播放');throw e}trace(quality+'：'+(audio.error?'媒体错误 '+audio.error.code:e.name==='AbortError'?'加载中断':e.message==='音频加载超时'?e.message:'播放失败 '+e.name));const retry=activeAudio===graphAudio;clearAudio();if(retry&&alive())return candidate(url,quality,true);return false}}
+ async function candidate(url,quality,forceNative=false){if(!alive())return false;clearAudio();if(!await chooseAudio(alive,forceNative))return false;syncNativeLoop();applyGain(D.hidden||directMobilePlayback()?1:0);audio.src=url;actualQuality=quality;trace('正在加载：'+quality);try{await attemptPlay(Math.max(1,Math.min(12000,deadline-Date.now())),signal);if(!alive())return false;if(resumeAt>0&&Number.isFinite(audio.duration))audio.currentTime=Math.min(resumeAt,audio.duration);resumePosition=0;started=true;void fadeTo(1,650,epoch);return true}catch(e){if(!alive())return false;if(e.name==='NotAllowedError'){trace('音源已准备，请再次点击播放');throw e}trace(quality+'：'+(audio.error?'媒体错误 '+audio.error.code:e.name==='AbortError'?'加载中断':e.message==='音频加载超时'?e.message:'播放失败 '+e.name));const retry=activeAudio===graphAudio;clearAudio();if(retry&&alive())return candidate(url,quality,true);return false}}
  async function loadCover(id){
    if(validUrl(t.coverUrl)){coverState='已有地址';return;}
    try {
@@ -504,27 +510,27 @@ async function playQueued(index,resumeAt=0,preferOnline=false){
  const id=t.neteaseId;
  void loadCover(id);
  for(const level of qualityOrder.slice(Math.max(0,qualityOrder.indexOf(db.settings.preferredQuality)))){if(!alive())return;if(t.neteaseId!==id)throw Error('歌曲关联已更新，请重试');if(Date.now()>=deadline)break;trace('正在请求：'+level);let d;try{d=await shared.online.get('/music/url?id='+encodeURIComponent(id)+'&level='+level,Math.max(1,Math.min(16000,deadline-Date.now())),signal)}catch(e){if(!alive())return;trace(level+'：'+(e.name==='AbortError'?'请求超时':e.message));continue}if(!alive())return;if(t.neteaseId!==id)throw Error('歌曲关联已更新，请重试');if(!d.available){trace(level+'：'+(d.reason||'无完整音源')+(d.upstreamCode?' ('+d.upstreamCode+')':''));continue}const url=validUrl(d.url);if(!url||new URL(url).protocol!=='https:'){trace(level+'：无有效 HTTPS 音源');continue}const mime={mp3:'audio/mpeg',flac:'audio/flac',aac:'audio/aac',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg'}[String(d.type||'').toLowerCase()];if(mime&&!audio.canPlayType(mime)){trace(level+'：设备不支持 '+d.type);continue}if(await candidate(url,d.level||level)){ok=true;break}}
- }else if(!ok&&!manual)throw Error('请启用网易云并填写访问密钥');if(!alive())return;if(!ok)throw Error('未能加载完整音源，请查看播放诊断');resolving=false;rememberPlay(t);storePlayback();updateMedia();render();trace('播放成功：'+actualQuality+(volumeCapability()?'':' · 当前音源请使用系统音量键'));
+ }else if(!ok&&!manual)throw Error('请启用网易云并填写访问密钥');if(!alive())return;if(!ok)throw Error('未能加载完整音源，请查看播放诊断');resolving=false;recovery.notify(audio.paused?'pause':'playing');rememberPlay(t);storePlayback();updateMedia();render();trace('播放成功：'+actualQuality+(volumeCapability()?'':' · 当前音源请使用系统音量键'));
  }catch(e){if(!alive())return;resolving=false;audioError=e.name==='NotAllowedError'?'系统要求再次点击播放':e.message;render();trace(audioError)}
 }
-function diagnostic(){return ['声屿 2.7.13','系统媒体会话：'+(mediaSession?'支持':'不支持'),'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'音频会话错误：'+(sessionError||'无'),'宿主：'+W.navigator.userAgent,'页面状态：'+D.visibilityState,'聊天：'+chatId(),'角色识别：'+JSON.stringify(character()),'当前角色歌单：'+current,'选中歌单：'+selected,'宿主角色字段：'+JSON.stringify({characterId:context().characterId,character_id:context().character_id,name2:context().name2,groupId:context().groupId}),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(backgroundPriority()),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+mediaDiagnostic,'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog,'前后台事件：',...lifecycleLog].join('\n')}
+function diagnostic(){return ['声屿 2.7.14','系统媒体会话：'+(mediaSession?'支持':'不支持'),'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'音频会话错误：'+(sessionError||'无'),'宿主：'+W.navigator.userAgent,'页面状态：'+D.visibilityState,'页面焦点：'+String(D.hasFocus?.()),'媒体暂停：'+String(audio.paused),'媒体已开始：'+String(started),'主动暂停：'+String(manualPause),'中断恢复：'+JSON.stringify(recovery.status()),'聊天：'+chatId(),'角色识别：'+JSON.stringify(character()),'当前角色歌单：'+current,'选中歌单：'+selected,'宿主角色字段：'+JSON.stringify({characterId:context().characterId,character_id:context().character_id,name2:context().name2,groupId:context().groupId}),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(backgroundPriority())+(isAppleMobile?'（iOS固定）':''),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+mediaDiagnostic,'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog,'前后台事件：',...lifecycleLog].join('\n')}
 function nextTrack(direction=1){if(!queue.length){let tracks=audioTracks();if(!tracks.length)return;queue=tracks.slice();queueRevision++;queueIndex=0;queuePlaylistName=db.playlists[selected]?.name||'声屿';return playQueued(0)}let i=queueIndex;if(playMode==='shuffle'&&queue.length>1){let n=Math.floor(Math.random()*(queue.length-1));i=n>=i?n+1:n}else i=(i+direction+queue.length)%queue.length;playQueued(i)}
 async function toggleAudio(){
   manualPause=resolving||!audio.paused;
-  if(resolving){stopPlaybackWork();clearAudio();trace('已取消加载，再点播放重试');render();return;}
+  if(resolving){stopPlaybackWork();clearAudio();releasePlaybackSession();trace('已取消加载，再点播放重试');render();return;}
   if(!playing)return playIndex(0);
   if(!audio.paused){
     stopPlaybackWork();
     const epoch=playEpoch;
     await fadeTo(0,250,epoch);
-    if(epoch===playEpoch&&!disposed){audio.pause();render();}
+    if(epoch===playEpoch&&!disposed){audio.pause();releasePlaybackSession();render();}
     return;
   }
   if(!audio.getAttribute('src')||audio.error)return playQueued(queueIndex,audio.currentTime||resumePosition||0);
   const task=playbackTasks.start(),epoch=++playEpoch;
   resolving=true;
   try{
-    applyGain(0);
+    applyGain(directMobilePlayback()?1:0);
     await attemptPlay(12000,task.signal);
     if(!task.active()||disposed)return;
     void fadeTo(1,450,epoch);
@@ -535,7 +541,7 @@ async function toggleAudio(){
     trace(audioError);
     if(error.name!=='NotAllowedError')clearAudio();
   }finally{
-    if(task.active()&&!disposed){resolving=false;render();}
+    if(task.active()&&!disposed){resolving=false;if(started&&!audio.paused)recovery.notify('playing');render();}
   }
 }
 audio.addEventListener('error',()=>{
@@ -552,7 +558,10 @@ audio.addEventListener('ended',()=>{
     audio.play().catch(()=>{});
   } else nextTrack(1);
 });
-audio.addEventListener('play',()=>{requestPlaybackSession();updateMedia();updateMini()});audio.addEventListener('playing',()=>{requestPlaybackSession();mediaKey='';updateMedia();});audio.addEventListener('pause',()=>{logLifecycle('pause');recoverHiddenPause();updateMedia();updateMini();storePlayback()});
+audio.addEventListener('play',()=>{logLifecycle('play');requestPlaybackSession();updateMedia();updateMini()});
+audio.addEventListener('playing',()=>{logLifecycle('playing');recovery.notify('playing');requestPlaybackSession();updateMedia();updateMini()});
+audio.addEventListener('pause',()=>{logLifecycle('pause');recovery.notify('pause');updateMedia();updateMini();storePlayback()});
+for(const event of ['waiting','stalled','suspend','emptied','ended','abort'])audio.addEventListener(event,()=>logLifecycle(event));
 audio.addEventListener('timeupdate',()=>{if(Date.now()-lastMemory>(D.hidden?30000:5000)){lastMemory=Date.now();storePlayback();updatePosition()}if(D.hidden)return;let seek=root.querySelector('#si-seek'),clock=root.querySelector('.si-clock');if(seek&&!seek.matches(':active')){seek.max=String(Number.isFinite(audio.duration)?audio.duration:0);seek.value=String(audio.currentTime||0)}if(clock){const text=durationText(audio.currentTime)+' / '+durationText(audio.duration);if(clock.textContent!==text)clock.textContent=text}});
 function updateMini(){
   root.dataset.audioPaused=String(audio.paused);
@@ -573,15 +582,17 @@ const mediaActions=['play','pause','previoustrack','nexttrack','seekto','seekbac
 function mediaSeek(value){if(Number.isFinite(value)&&Number.isFinite(audio.duration)){audio.currentTime=Math.max(0,Math.min(audio.duration,value));updatePosition()}}
 if(mediaSession){
   const pause=()=>{
+    logLifecycle('media-session 用户暂停/停止');
     manualPause=true;
     const loading=resolving;
     stopPlaybackWork();
     if(loading)clearAudio();
     else audio.pause();
+    releasePlaybackSession();
     render();
     updateMedia();
   };
-  const handlers={play:()=>{if(audio.paused&&!resolving)void toggleAudio()},pause,previoustrack:()=>nextTrack(-1),nexttrack:()=>nextTrack(1),seekto:x=>mediaSeek(x.seekTime),seekbackward:x=>mediaSeek(audio.currentTime-(x.seekOffset||10)),seekforward:x=>mediaSeek(audio.currentTime+(x.seekOffset||10)),stop:()=>{pause();mediaSeek(0);storePlayback()}};
+  const handlers={play:()=>{logLifecycle('media-session 用户播放');if(audio.paused&&!resolving)void toggleAudio()},pause,previoustrack:()=>nextTrack(-1),nexttrack:()=>nextTrack(1),seekto:x=>mediaSeek(x.seekTime),seekbackward:x=>mediaSeek(audio.currentTime-(x.seekOffset||10)),seekforward:x=>mediaSeek(audio.currentTime+(x.seekOffset||10)),stop:()=>{pause();mediaSeek(0);storePlayback()}};
   for(const action of mediaActions)try{mediaSession.setActionHandler(action,handlers[action])}catch{}
 }
 for(const event of ['loadedmetadata','durationchange','seeked','ratechange'])audio.addEventListener(event,updatePosition);
@@ -1541,8 +1552,10 @@ W[INSTANCE]={
   },
   title(){return (audio.paused?'':'▮▮ ')+(playing?.title||'声屿')},
   backgroundPriority(){return backgroundPriority()},
+  backgroundPriorityLocked(){return isAppleMobile},
   setBackgroundPriority(value){
-    db.settings.audioBackgroundPreference=Boolean(value);save();
+    if(isAppleMobile)return true;
+    db.settings.audioBackgroundPreference=Boolean(value);if(!value)recovery.cancel();save();
     // Playing audio is not moved between audio elements mid-track.
     // Change takes effect on the next track/restart, avoiding audible jumps.
     return true;
@@ -1559,10 +1572,8 @@ W[INSTANCE]={
     closeSongPicker?.();
     closeLibraryMenus(root);
     if(shared.onMusicConnectionChange===connectionChanged)delete shared.onMusicConnectionChange;
-    D.removeEventListener('visibilitychange',onMediaVisibility);
-    W.removeEventListener('pageshow',onMediaRestore);
-    W.removeEventListener('pagehide',onMediaPageHide);
-    D.removeEventListener('resume',onMediaRestore);
+    recovery.destroy();
+    for(const [target,event,callback] of lifecycleEvents)target.removeEventListener(event,callback);
     if(mediaSession){
       for(const action of mediaActions)try{mediaSession.setActionHandler(action,null)}catch{}
       try{mediaSession.metadata=null;mediaSession.playbackState='none';mediaSession.setPositionState()}catch{}

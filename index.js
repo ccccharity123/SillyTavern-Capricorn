@@ -2,9 +2,9 @@ import {createMemoryCheckpointStore,createIndexedCheckpointAdapter,checkpointAut
 import {createMemoryRestoreJournal} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { indexStoryTracks, groupStoryTracks } from './story-soundtrack.js';
 import { createScheduler, maintenancePriority } from './scheduler.js';
-import { mountPresetControls } from './preset.js?v=4.8.2';
+import { mountPresetControls } from './preset.js?v=4.8.3';
 import { mountGlobalRegexControl } from './regex-global.js';
-import { createGenerationLifecycle } from './generation-lifecycle.js?v=4.8.2';
+import { createGenerationLifecycle } from './generation-lifecycle.js?v=4.8.3';
 import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context.js?v=4.8.0-rc.10';
 import {
   createBackup, parseBackup, readStoredMemory, readStoredMusic, restoreAppearanceBackup,
@@ -13,14 +13,14 @@ import {
 } from './backup.js?v=4.8.0-rc.14';
 import { clearIndex } from './index-store.js';
 import { clearLexicalCache } from './lexical-store.js';
-import {fuzzy} from './traces.js?v=4.8.2';
+import {fuzzy} from './traces.js?v=4.8.3';
 import { createRecall } from './recall.js';
 import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.2';
-import { startMusic } from './music.js?v=4.8.2';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.3';
+import { startMusic } from './music.js?v=4.8.3';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
 import { mountSelects, nativeSelectsEnabled, refreshSelect, setNativeSelects } from './ui-select.js';
@@ -879,10 +879,12 @@ if (music) {
   const backgroundInput = D.createElement('input');
   backgroundInput.type = 'checkbox';
   backgroundInput.checked = music.backgroundPriority?.() === true;
+  backgroundInput.disabled = music.backgroundPriorityLocked?.() === true;
+  if(backgroundInput.disabled)bgText.textContent='后台播放优先（iOS固定）';
   backgroundLabel.append(bgText, backgroundInput);
   musicPrefs.append(backgroundLabel);
   backgroundInput.addEventListener('change', () => music.setBackgroundPriority?.(backgroundInput.checked));
-  musicFootnote.textContent = '默认开启，优先使用原生音频，并在切入后台时尝试恢复意外暂停。iOS 始终使用原生音频，请用系统音量键调节。切换音频通道在下一首生效，锁屏播放受宿主权限限制。';
+  musicFootnote.textContent = 'iOS 固定原生直播放，使用系统音量键；状态栏、失焦及音频中断采用有界恢复。主动暂停不会被恢复，电话等系统中断不会被抢占。锁屏及切应用持续播放仍受宿主后台音频权限限制。其他平台切换通道在下一首生效。';
 } else {
   musicFootnote.textContent = '声屿已停用；重新开启将刷新页面并恢复原有歌单与设置。';
 }
@@ -894,7 +896,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.8.2',
+    '摩羯座 4.8.3',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -914,7 +916,7 @@ health.append(copyHealth);
 copyHealth.onclick = async () => {
   // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
   const report = [
-    '摩羯座 4.8.2',
+    '摩羯座 4.8.3',
     '拾忆启动 '+Boolean(memory && flags.memory),
     '声屿启动 '+Boolean(music),
     '角色识别 '+(roleIdentity()?.source || '未就绪'),

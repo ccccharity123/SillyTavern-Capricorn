@@ -1,5 +1,5 @@
 import { lastItem } from './compat.js';
-import { tokenize } from './hybrid.js?v=4.8.2';
+import { tokenize } from './hybrid.js?v=4.8.3';
 
 const keywords = terms => [...new Set(terms)]
   .filter(word => /\p{Script=Han}/u.test(word) ? word.length >= 2 : word.length >= 3);
