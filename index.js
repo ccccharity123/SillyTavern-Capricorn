@@ -1,3 +1,4 @@
+import {createMemoryRestoreJournal} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { indexStoryTracks, groupStoryTracks } from './story-soundtrack.js';
 import { createScheduler, maintenancePriority } from './scheduler.js';
 import { mountPresetControls } from './preset.js?v=4.8.0-rc.9';
@@ -7,8 +8,8 @@ import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context
 import {
   createBackup, parseBackup, readStoredMemory, readStoredMusic, restoreAppearanceBackup,
   restoreStoredMemory, restoreStoredMusic,
-  undoMusicImport,
-} from './backup.js?v=4.8.0-rc.10';
+  undoMusicImport, undoStoredMemory,
+} from './backup.js?v=4.8.0-rc.14';
 import { clearIndex } from './index-store.js';
 import { clearLexicalCache } from './lexical-store.js';
 import {fuzzy} from './traces.js';
@@ -17,7 +18,7 @@ import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.0-rc.13';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.0-rc.14';
 import { startMusic } from './music.js?v=2.7.13';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
@@ -702,7 +703,7 @@ tick();
 const controls = D.createElement('div');
 controls.className = 'cap-backup';
 controls.dataset.capSettingsSection = 'backup';
-controls.innerHTML = '<h4>数据与索引</h4><button data-backup>导出统一备份</button><button data-restore>从备份恢复</button><button data-undo-music>撤销上次音乐库导入</button><button data-cache>重建聊天检索索引</button><input type="file" accept=".json,application/json" hidden><p data-result role="status"></p>';
+controls.innerHTML = '<h4>数据与索引</h4><button data-backup>导出统一备份</button><button data-restore>从备份恢复</button><button data-undo-music>撤销上次音乐库导入</button><button data-undo-memory>撤销本聊天上次记忆导入</button><button data-clear-memory-undo>清除本聊天导入撤销记录</button><button data-cache>重建聊天检索索引</button><input type="file" accept=".json,application/json" hidden><p data-result role="status"></p>';
 settings.append(controls);
 const services = D.createElement('section');
 services.className = 'cap-backup cap-ios-section';
@@ -877,7 +878,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.8.0-rc.13',
+    '摩羯座 4.8.0-rc.14',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -897,7 +898,7 @@ health.append(copyHealth);
 copyHealth.onclick = async () => {
   // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
   const report = [
-    '摩羯座 4.8.0-rc.13',
+    '摩羯座 4.8.0-rc.14',
     '拾忆启动 '+Boolean(memory && flags.memory),
     '声屿启动 '+Boolean(music),
     '角色识别 '+(roleIdentity()?.source || '未就绪'),
@@ -1016,6 +1017,34 @@ const backupButton = controls.querySelector('[data-backup]');
 const restoreButton = controls.querySelector('[data-restore]');
 const cacheButton = controls.querySelector('[data-cache]');
 const undoButton = controls.querySelector('[data-undo-music]');
+const undoMemoryButton=controls.querySelector('[data-undo-memory]');
+const clearMemoryUndoButton=controls.querySelector('[data-clear-memory-undo]');
+const restoreJournal=createMemoryRestoreJournal(()=>W.localStorage);
+undoMemoryButton.onclick=()=>withDataOperation(async()=>{
+  const key=scope();
+  const saved=restoreJournal.read(key);
+  if(!saved)throw Error('当前聊天暂无可撤销的记忆导入');
+  if(!await uiConfirm('撤销 '+new Date(saved.data.at).toLocaleString()+' 的记忆导入？只还原本次导入修改的字段，若相关字段已被后续编辑则停止。原正文、音乐和外观不变。',{
+    doc:D,title:'撤销记忆导入',confirmText:'核对并撤销',danger:true,
+  }))return;
+  if(key!==scope())throw Error('聊天已切换，请重试');
+  const report=await (memory?memory.undoBackup(saved.raw):undoStoredMemory(W,saved.raw));
+  result(report.changed?`已撤销 ${report.changed} 项导入变更。${report.cleaned===false?'撤销记录清理失败，可手动清除。':''}`:'本次导入已无待撤销变更。');
+  tick();
+});
+clearMemoryUndoButton.onclick=()=>withDataOperation(async()=>{
+  const key=scope();
+  if(!key)throw Error('请先打开聊天');
+  const expected=restoreJournal.raw(key);
+  if(expected===null)throw Error('当前聊天暂无撤销记录');
+  if(!await uiConfirm('清除本聊天本地导入撤销记录？不会删除任何已归档记忆，但将无法撤销该次导入。',{
+    doc:D,title:'清除撤销记录',confirmText:'清除记录',danger:true,
+  }))return;
+  if(key!==scope())throw Error('聊天已切换，请重试');
+  restoreJournal.clear(key,expected);
+  result('本聊天撤销记录已清除。');
+});
+
 undoButton.onclick = () => withDataOperation(async () => {
   const raw = W.localStorage.getItem('sound_isle_before_import_backup');
   const snapshot = raw && JSON.parse(raw);
@@ -1031,7 +1060,7 @@ let dataOperation = false;
 async function withDataOperation(action) {
   if (dataOperation) return;
   dataOperation = true;
-  const buttons = [backupButton, restoreButton, cacheButton, undoButton];
+  const buttons = [backupButton, restoreButton, cacheButton, undoButton, undoMemoryButton,clearMemoryUndoButton];
   for (const button of buttons) button.disabled = true;
   try {
     await action();
@@ -1075,7 +1104,7 @@ file.onchange = () => withDataOperation(async () => {
       if (requestedScope !== scope()) throw Error('聊天已切换');
       const report = await (memory ? memory.restoreBackup(backup.memory) : restoreStoredMemory(W, backup.memory));
       const conflicts = report?.conflicts ? `，保留 ${report.conflicts} 项当前记录` : '';
-      return report?.changed ? `已补齐 ${report.recordsAdded ?? 0} 条摘要${conflicts}` : `无需补齐${conflicts}`;
+      return report?.changed ? `已补齐 ${report.recordsAdded ?? 0} 条摘要${conflicts}，可撤销本聊天本次导入` : `无需补齐${conflicts}`;
     }],
     backup.music && ['音乐库', async () => {
       const change = await (music ? music.restoreBackup(backup.music) : restoreStoredMusic(W.localStorage, backup.music, true));
@@ -1093,7 +1122,7 @@ file.onchange = () => withDataOperation(async () => {
     }],
   ].filter(Boolean);
   if (!areas.length) throw Error('备份中没有可恢复的数据');
-  if (!await uiConfirm(`恢复${areas.map(([name])=>name).join('、')}？现有记录优先，缺失项目将从备份补入。`, { doc: D, title: '恢复统一备份', confirmText: '开始恢复' })) return;
+  if (!await uiConfirm(`恢复${areas.map(([name])=>name).join('、')}？现有记录优先，缺失项目将从备份补入。记忆恢复前自动保存本聊天最新的本地撤销差量，存储失败则停止该模块恢复。`, { doc: D, title: '恢复统一备份', confirmText: '开始恢复' })) return;
   const messages = [];
   for (const [name, apply] of areas) {
     if (requestedScope !== scope()) {

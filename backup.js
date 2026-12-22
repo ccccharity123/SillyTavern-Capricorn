@@ -1,3 +1,4 @@
+import {createMemoryRestoreJournal,planMemoryUndo,markUndoneImports} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { hasOwn } from './compat.js';
 import { getChatIdentity, getHostContext } from './host-context.js?v=4.8.0-rc.10';
 
@@ -103,6 +104,7 @@ export function memoryBackupSnapshot(scope, input) {
       requireValue(boolean(marked), '摘要删除标记无效');
       return marked;
     }, '摘要删除标记'),
+    restoreUndoKeys: dictionary(input.restoreUndoKeys, marked=>{requireValue(boolean(marked),'记忆撤销保护标记无效');return marked;},'记忆撤销保护标记'),
     archiveUI: archiveData(input.archiveUI),
     settings: fields(input.settings, {
       start: nonemptyText, end: nonemptyText, keep: number, storyYear: value => text(value) || number(value),
@@ -255,6 +257,7 @@ export function mergeMemoryBackup(current, incoming) {
     ...current,
     records,
     deletedKeys,
+    ...(Object.keys(data.restoreUndoKeys).length?{restoreUndoKeys:{...data.restoreUndoKeys,...current.restoreUndoKeys}}:{}),
     settings: { ...data.settings, ...current.settings },
     archiveUI: {
       ...oldArchive,
@@ -270,7 +273,7 @@ export function mergeMemoryBackup(current, incoming) {
   };
 }
 
-export async function restoreMemoryBackup(payload, { getIdentity, read, write, persist }) {
+export async function restoreMemoryBackup(payload, { getIdentity, read, write, persist, journal }) {
   const identity = getIdentity();
   requireValue(identity.scope && [identity.scope, identity.legacyScope].includes(payload.scope), '记忆备份属于另一个聊天');
   const check = () => requireValue(getIdentity().scope === identity.scope, '聊天已切换，请重试');
@@ -285,7 +288,11 @@ export async function restoreMemoryBackup(payload, { getIdentity, read, write, p
   }).length;
   if (before === expected) return { changed: false, recordsAdded, conflicts };
   check();
+  // Save the undo delta before the host is asked to mutate anything.
+  const ticket=journal?.capture(identity.scope,current,next);
   try {
+    check();
+    requireValue(JSON.stringify(read())===before,'记忆已变化，请重新恢复');
     await write(next);
     check();
     requireValue(JSON.stringify(read()) === expected, '记忆恢复写入未确认');
@@ -293,20 +300,62 @@ export async function restoreMemoryBackup(payload, { getIdentity, read, write, p
     check();
     requireValue(JSON.stringify(read()) === expected, '保存期间记忆已变化，请核对后重试');
   } catch (error) {
-    if (getIdentity().scope === identity.scope && JSON.stringify(read()) === expected) {
-      try {
-        await write(JSON.parse(before));
-        check();
-        requireValue(JSON.stringify(read()) === before, '记忆恢复回滚未确认');
-        await persist?.();
-        check();
-      } catch {
-        throw Error(`${error.message}；记忆恢复回滚失败`);
+    let restored=false;
+    if (getIdentity().scope === identity.scope) {
+      if(JSON.stringify(read())===before)restored=true;
+      else if(JSON.stringify(read())===expected){
+        try {
+          await write(JSON.parse(before));
+          check();
+          requireValue(JSON.stringify(read()) === before, '记忆恢复回滚未确认');
+          await persist?.();
+          check();
+          requireValue(JSON.stringify(read())===before,'记忆恢复回滚未确认');
+          restored=true;
+        } catch {
+          throw Error(`${error.message}；记忆恢复回滚失败，保留本地撤销记录`);
+        }
       }
     }
+    if(restored&&ticket)try{journal.previous(identity.scope,ticket);}catch{/* Preserve the new checkpoint on storage failure. */}
     throw error;
   }
   return { changed: true, recordsAdded, conflicts };
+}
+
+export async function undoMemoryRestore(expectedRaw,{getIdentity,read,write,persist,journal}){
+  const id=getIdentity().scope;
+  requireValue(id,'请先打开聊天');
+  const check=()=>requireValue(getIdentity().scope===id,'聊天已切换，请重试');
+  const saved=journal.read(id);
+  requireValue(saved&&saved.raw===expectedRaw,'撤销记录已变化，请重新确认');
+  const current=read(),before=JSON.stringify(current);
+  const plan=planMemoryUndo(current,saved.data.changes);
+  requireValue(!plan.conflicts,`有 ${plan.conflicts} 项已被修改，撤销已停止，未覆盖新数据`);
+  if(!plan.changed){journal.clear(id,expectedRaw);return {changed:0};}
+  const next=markUndoneImports(current,plan.next);
+  const target=JSON.stringify(next);
+  check();
+  requireValue(JSON.stringify(read())===before&&journal.read(id)?.raw===expectedRaw,'记忆或撤销记录已变化，请重试');
+  try{
+    await write(next);check();
+    requireValue(JSON.stringify(read())===target,'记忆撤销写入未确认');
+    await persist?.();check();
+    requireValue(JSON.stringify(read())===target,'保存期间记忆已变化，请核对');
+  }catch(error){
+    // Restore the pre-undo state only if no concurrent edit has occurred.
+    if(getIdentity().scope===id&&JSON.stringify(read())===target){
+      try{await write(JSON.parse(before));check();await persist?.();check();
+        requireValue(JSON.stringify(read())===before,'撤销回滚未确认');
+      }catch{throw Error(`${error.message}；撤销回滚失败，检查点仍保留`);}
+    }
+    throw error;
+  }
+  // If local cleanup fails, the next attempt observes that the changes are
+  // already undone and never re-applies them.
+  let cleaned=true;
+  try{journal.clear(id,expectedRaw);}catch{cleaned=false;}
+  return {changed:plan.changed,cleaned};
 }
 
 function helperMethod(window, key) {
@@ -327,6 +376,7 @@ function memoryAccess(window) {
       requireValue(write, '酒馆助手未就绪，无法恢复当前聊天记忆');
       return write({ ...vars(), shiyi_v01: data }, options);
     },
+    journal:createMemoryRestoreJournal(()=>window.localStorage),
     persist() {
       const context = getHostContext(window);
       return context.saveMetadata?.();
@@ -339,6 +389,12 @@ export function readStoredMemory(window) {
   if (!identity.scope) return null;
   const access = memoryAccess(window);
   return access ? memoryBackupSnapshot(identity.scope, access.read()) : null;
+}
+
+export async function undoStoredMemory(window, expectedRaw) {
+  const access=memoryAccess(window);
+  requireValue(access,'酒馆助手未就绪，无法撤销当前聊天导入');
+  return undoMemoryRestore(expectedRaw,access);
 }
 
 export async function restoreStoredMemory(window, payload) {

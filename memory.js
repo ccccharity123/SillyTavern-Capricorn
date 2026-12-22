@@ -34,7 +34,8 @@ import {unified} from './unified.js';
 import {knowledgeForCharacter,retrieve,kinds} from './weave.js?v=4.8.0-rc.9';
 import {table,traces,fuzzy} from './traces.js';
 import { createDossier } from './dossier.js?v=4.8.0-rc.6';
-import { memoryBackupSnapshot, restoreMemoryBackup } from './backup.js?v=4.8.0-rc.10';
+import { memoryBackupSnapshot, restoreMemoryBackup, undoMemoryRestore } from './backup.js?v=4.8.0-rc.14';
+import {createMemoryRestoreJournal,suppressUndoneProjection} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { viewpointName, speakingCharacter, recallViewpoint } from './viewpoint.js?v=4.8.0-rc.10';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
@@ -125,6 +126,7 @@ export async function startMemory(shared) {
   hostWindow[KEY] = state;
   const $ = (s,root=hostDocument)=>root?.querySelector(s);
   const drafts=createReviewCheckpoint(()=>hostWindow.localStorage);
+  const restoreJournal=createMemoryRestoreJournal(()=>hostWindow.localStorage);
   let draftStatus='等待聊天',draftRestoreVersion,flushReviewDraft;
   function persistReview(candidate){
     const ok=drafts.save(candidate);
@@ -482,7 +484,7 @@ export async function startMemory(shared) {
     const rows={...data.records};
     let imported=false;
     function importRow(key,row){
-      if(typeof key!=='string'||!key||['__proto__','constructor','prototype'].includes(key)||!row||typeof row.content!=='string'||hasOwn(rows,key)||data.deletedKeys?.[key])return;
+      if(typeof key!=='string'||!key||['__proto__','constructor','prototype'].includes(key)||!row||typeof row.content!=='string'||hasOwn(rows,key)||data.deletedKeys?.[key]||suppressUndoneProjection(data,key))return;
       rows[key]=row;
       imported=true;
     }
@@ -1669,7 +1671,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.7.9</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.0</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};
@@ -1846,13 +1848,24 @@ export async function startMemory(shared) {
     const latest=vars().shiyi_v01||{};
     return memoryBackupSnapshot(id,{...latest,records:{...rows,...latest.records}});
   });
+  const restoreAccess=()=>({
+    getIdentity:chatIdentity,read:()=>vars().shiyi_v01||{},write:saveVars,
+    persist:()=>context().saveMetadata?.(),journal:restoreJournal,
+  });
   state.restoreBackup=payload=>serial(async()=>{
-    const result=await restoreMemoryBackup(payload,{
-      getIdentity:chatIdentity,read:()=>vars().shiyi_v01||{},write:saveVars,
-      persist:()=>context().saveMetadata?.(),
-    });
-    if(result.changed)changed();
-    return result;
+    try{
+      const result=await restoreMemoryBackup(payload,restoreAccess());
+      if(result.changed)changed();
+      return result;
+    }catch(cause){changed();throw cause;}
+  });
+  state.undoBackup=expected=>serial(async()=>{
+    try{return await undoMemoryRestore(expected,restoreAccess());}
+    finally{
+      projectedRevision=undefined;warmKey='';warmCorpusRevision=null;
+      state.reviewRevision=undefined;draftRestoreVersion=undefined;state.seen.clear();
+      changed();
+    }
   });
   state.clearDerivedCaches=()=>serial(async()=>{
     const id=identity();
