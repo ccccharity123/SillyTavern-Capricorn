@@ -2,9 +2,9 @@ import {createMemoryCheckpointStore,createIndexedCheckpointAdapter,checkpointAut
 import {createMemoryRestoreJournal} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { indexStoryTracks, groupStoryTracks } from './story-soundtrack.js';
 import { createScheduler, maintenancePriority } from './scheduler.js';
-import { mountPresetControls } from './preset.js?v=4.8.3';
+import { mountPresetControls } from './preset.js?v=4.8.4';
 import { mountGlobalRegexControl } from './regex-global.js';
-import { createGenerationLifecycle } from './generation-lifecycle.js?v=4.8.3';
+import { createGenerationLifecycle } from './generation-lifecycle.js?v=4.8.4';
 import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context.js?v=4.8.0-rc.10';
 import {
   createBackup, parseBackup, readStoredMemory, readStoredMusic, restoreAppearanceBackup,
@@ -13,14 +13,14 @@ import {
 } from './backup.js?v=4.8.0-rc.14';
 import { clearIndex } from './index-store.js';
 import { clearLexicalCache } from './lexical-store.js';
-import {fuzzy} from './traces.js?v=4.8.3';
+import {fuzzy} from './traces.js?v=4.8.4';
 import { createRecall } from './recall.js';
 import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.3';
-import { startMusic } from './music.js?v=4.8.3';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.4';
+import { startMusic } from './music.js?v=4.8.4';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
 import { mountSelects, nativeSelectsEnabled, refreshSelect, setNativeSelects } from './ui-select.js';
@@ -880,11 +880,21 @@ if (music) {
   backgroundInput.type = 'checkbox';
   backgroundInput.checked = music.backgroundPriority?.() === true;
   backgroundInput.disabled = music.backgroundPriorityLocked?.() === true;
-  if(backgroundInput.disabled)bgText.textContent='后台播放优先（iOS固定）';
+  if(backgroundInput.disabled)bgText.textContent='后台播放优先（移动端固定）';
   backgroundLabel.append(bgText, backgroundInput);
   musicPrefs.append(backgroundLabel);
   backgroundInput.addEventListener('change', () => music.setBackgroundPriority?.(backgroundInput.checked));
-  musicFootnote.textContent = 'iOS 固定原生直播放，使用系统音量键；状态栏、失焦及音频中断采用有界恢复。主动暂停不会被恢复，电话等系统中断不会被抢占。锁屏及切应用持续播放仍受宿主后台音频权限限制。其他平台切换通道在下一首生效。';
+  if(music.mobileSystemMedia?.()){
+    const row=D.createElement('label');row.className='cap-ios-row';
+    const title=D.createElement('span');title.textContent='系统媒体兼容模式';
+    const select=D.createElement('select');
+    for(const [value,label] of [['classic','经典（推荐）'],['playback','AudioSession playback']]){
+      const option=D.createElement('option');option.value=value;option.textContent=label;select.append(option);
+    }
+    select.value=music.mobileSessionMode();select.onchange=()=>music.setMobileSessionMode(select.value);
+    row.append(title,select);musicPrefs.append(row);
+  }
+  musicFootnote.textContent = '移动端使用原生媒体元素，经典模式恢复旧版系统媒体注册，不额外设置 AudioSession。iOS 使用系统音量键。若宿主不兼容，可试验 playback 模式。系统后台能力仍由宿主决定。主动暂停不会自动恢复。';
 } else {
   musicFootnote.textContent = '声屿已停用；重新开启将刷新页面并恢复原有歌单与设置。';
 }
@@ -896,7 +906,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.8.3',
+    '摩羯座 4.8.4',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -916,7 +926,7 @@ health.append(copyHealth);
 copyHealth.onclick = async () => {
   // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
   const report = [
-    '摩羯座 4.8.3',
+    '摩羯座 4.8.4',
     '拾忆启动 '+Boolean(memory && flags.memory),
     '声屿启动 '+Boolean(music),
     '角色识别 '+(roleIdentity()?.source || '未就绪'),
