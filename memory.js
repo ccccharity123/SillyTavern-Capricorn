@@ -36,7 +36,7 @@ import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
 import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.0-rc.22';
-import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.23';
+import {createRetrieval} from './retrieval-client.js?v=4.8.0-rc.24';
 import {unified} from './unified.js?v=4.8.0-rc.22';
 import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.0-rc.22';
 import {table,traces,fuzzy} from './traces.js';
@@ -1840,7 +1840,7 @@ export async function startMemory(shared) {
       state.style.href = new URL('./style.css', import.meta.url).href;
       hostDocument.head.append(state.style);
     }
-    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.9</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
+    state.root=hostDocument.createElement('div');state.root.id='shiyi-dock';state.root.classList.add('shiyi-collapsed');state.root.innerHTML='<button type="button" class="shiyi-orb" id="shiyi-expand" aria-label="展开拾忆面板" title="展开拾忆" aria-expanded="false"></button><div class="shiyi-dock-content"><button type="button" class="shiyi-collapse" id="shiyi-collapse" aria-label="收起拾忆面板" title="收起">−</button><div class="shiyi-brand">拾忆 · v0.8.10</div><div><button id="shiyi-scan">全量检测</button><button id="shiyi-import">补录 / 恢复</button><button id="shiyi-archive">正文归档</button><button id="shiyi-timeline">时间轴</button><button id="shiyi-review">待审核</button><button id="shiyi-manage">管理</button><button id="shiyi-settings">设置</button></div><div id="shiyi-status">等待聊天加载</div></div>';
     hostDocument.body.append(state.root);
     $('#shiyi-collapse', state.root).innerHTML = icon('right', 18);
     const setCollapsed=(collapsed)=>{state.root.classList.toggle('shiyi-collapsed',collapsed);$('#shiyi-expand',state.root).setAttribute('aria-expanded',String(!collapsed));};

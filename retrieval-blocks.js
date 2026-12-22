@@ -4,6 +4,12 @@ import { lexicalTokens } from './hybrid.js';
 export const RETRIEVAL_BLOCK_DOCS = 128;
 export const RETRIEVAL_BLOCK_CHARS = 65536;
 export const RETRIEVAL_COMPACT_BYTES = 4 * 1024 * 1024;
+// Only use an explicit browser estimate; missing/invalid hints keep the standard profile.
+export function retrievalBudget(deviceMemory=globalThis.navigator?.deviceMemory){
+  const low=Number.isFinite(deviceMemory)&&deviceMemory>0&&deviceMemory<=2;
+  return low?{profile:'low',compactBytes:1024*1024,bagBytes:512*1024,bagDocs:128}:
+    {profile:'standard',compactBytes:RETRIEVAL_COMPACT_BYTES,bagBytes:2*1024*1024,bagDocs:512};
+}
 export const RETRIEVAL_MAX_PAGES = 16384;
 export const RETRIEVAL_MAX_CANDIDATES = 1024;
 export const yieldRetrieval = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -12,13 +18,34 @@ export function projectionSize({ id, search }) {
   return id.length + search.length;
 }
 
-export async function* documentBlocks(source, check) {
+// Hash is only a resynchronization hint, never a content or identity proof.
+export function pageAnchor(id){
+  let hash=2166136261;
+  for(let i=0;i<id.length;i++)hash=Math.imul(hash^id.charCodeAt(i),16777619);
+  return hash>>>0;
+}
+
+// Legacy manifests reference the physical slot by logical ordinal.
+export function pageReference(value, ordinal){
+  if(typeof value==='string'&&value)return {owner:value,slot:ordinal};
+  if(value&&typeof value.owner==='string'&&value.owner&&Number.isInteger(value.slot)&&
+      value.slot>=0&&value.slot<RETRIEVAL_MAX_PAGES&&Number.isInteger(value.anchor)&&value.anchor>=0&&value.anchor<=0xffffffff)
+    return {owner:value.owner,slot:value.slot,anchor:value.anchor};
+  return null;
+}
+export const pageKey=ref=>JSON.stringify([ref.owner,ref.slot]);
+export function obsoletePages(previous,next){
+  const retained=new Set(next.map(pageReference).filter(Boolean).map(pageKey));
+  return previous.map(pageReference).filter(ref=>ref&&!retained.has(pageKey(ref)));
+}
+
+export async function* documentBlocks(source, check, {stable=false}={}) {
   let block = [], chars = 0;
   for await (const value of source) {
     for (const { id, search } of Array.isArray(value) ? value : [value]) {
       if (typeof id !== 'string' || typeof search !== 'string') throw Error('无效检索文档');
       const doc = { id, search }, length = projectionSize(doc);
-      if (block.length && (block.length >= RETRIEVAL_BLOCK_DOCS || chars + length > RETRIEVAL_BLOCK_CHARS)) {
+      if (block.length && (block.length >= RETRIEVAL_BLOCK_DOCS || chars + length > RETRIEVAL_BLOCK_CHARS || (stable&&pageAnchor(id)%64===0))) {
         check();
         yield block;
         block = [];

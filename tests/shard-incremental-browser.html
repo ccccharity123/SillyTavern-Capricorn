@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><title>RC24 sharded IndexedDB regression</title>
+<body><pre id="result">RUNNING</pre>
+<script type="module">
+import {createShardStore} from '../shard-store.js';
+import {createRetrievalWorker} from '../retrieval-worker.js';
+import {documentBlocks,streamScores,topCandidates} from '../retrieval-blocks.js';
+const scope='rc24-test-'+crypto.getRandomValues(new Uint32Array(4)).join('-');
+const result=document.querySelector('#result'),assert=(v,m)=>{if(!v)throw Error(m);};
+let store;
+try{
+ store=createShardStore();let worker=createRetrievalWorker(store);
+ const docs=Array.from({length:1500},(_,i)=>({id:'s:'+i,search:i%5?'日常':'海边 钥匙'}));
+ const blocks=d=>documentBlocks(d,()=>{},{stable:true});
+ async function build(d,generation){
+  const header={scope,generation,revision:generation};assert(await worker({...header,type:'begin'}),'begin');
+  let reused=0,total=0;
+  for await(const block of blocks(d)){const p=await worker({...header,type:'page',block});assert(p,'page');reused+=Number(p.reused);total++;}
+  assert(await worker({...header,type:'commit'}),'commit');return {reused,total};
+ }
+ await build(docs,'g1');
+ const initial=await store.active(scope),first=(await blocks(docs).next()).value;
+ const remaining=docs.slice(first.length);const update=await build(remaining,'g2');
+ assert(update.reused/update.total>.85,'reuse too low');
+ const active=await store.active(scope);
+ assert(active.pages.some((p,i)=>p.owner==='g1'&&p.slot!==i),'no displaced refs');
+ assert(await store.read(scope,initial.pages[0].owner,initial.pages[0].slot)===null,'obsolete physical page not collected');
+ store.close();store=createShardStore();worker=createRetrievalWorker(store);
+ const expected=topCandidates(100);await streamScores(()=>remaining,'海边 钥匙',()=>{},expected.add);
+ const actual=await worker({scope,revision:'g2',type:'top',query:'海边 钥匙',limit:100});
+ assert(JSON.stringify(actual.matches)===JSON.stringify(expected.matches),'reopened scores differ');
+ const header={scope,generation:'cancelled',revision:'cancelled'};
+ assert(await worker({...header,type:'begin'}),'cancel begin');
+ assert(await worker({...header,type:'page',block:[{id:'new',search:'new'}]}),'cancel write');
+ assert(await worker({...header,type:'abandon'}),'cancel abandon');
+ assert(await store.read(scope,'cancelled',0)===null,'cancelled page retained');
+ assert((await worker({scope,revision:'g2',type:'inspect'})).status==='ok','prior snapshot damaged');
+ assert(await store.clear(scope),'clear');assert(await store.active(scope)===null,'scope not cleared');
+ result.textContent='PASS: real IndexedDB shifted page reuse, physical garbage collection, reopen, exact ranking, abandon, clear';
+}catch(e){result.textContent='FAIL: '+e.message;}
+finally{if(store){await store.clear(scope);store.close();}}
+</script></body></html>

@@ -1,8 +1,8 @@
 import {
   RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS, RETRIEVAL_MAX_PAGES,
-  addStats, blockScorer, blockStats, corpusStats, createBagCache, projectionSize, queryTerms, readBags, topCandidates,
-} from './retrieval-blocks.js?v=4.8.0-rc.23';
-import { createShardStore } from './shard-store.js?v=4.8.0-rc.12';
+  addStats, blockScorer, blockStats, corpusStats, createBagCache, pageAnchor, pageKey, pageReference, projectionSize, queryTerms, readBags, retrievalBudget, topCandidates,
+} from './retrieval-blocks.js?v=4.8.0-rc.24';
+import { createShardStore } from './shard-store.js?v=4.8.0-rc.24';
 
 function validPage(bags) {
   if (!Array.isArray(bags)||!bags.length||bags.length>RETRIEVAL_BLOCK_DOCS) return false;
@@ -22,21 +22,22 @@ function validPage(bags) {
 }
 const invalidSnapshot=()=>({invalid:true});
 function validSnapshot(snapshot){
-  return Array.isArray(snapshot.pages)&&snapshot.pages.length<=RETRIEVAL_MAX_PAGES&&
-    snapshot.pages.every(owner=>typeof owner==='string'&&owner.length>0)&&
-    typeof snapshot.generation==='string'&&snapshot.generation.length>0&&
-    Number.isSafeInteger(snapshot.documents)&&snapshot.documents>=snapshot.pages.length&&
-    snapshot.documents<=snapshot.pages.length*RETRIEVAL_BLOCK_DOCS;
+  if(!Array.isArray(snapshot.pages)||snapshot.pages.length>RETRIEVAL_MAX_PAGES||
+     typeof snapshot.generation!=='string'||!snapshot.generation||
+     !Number.isSafeInteger(snapshot.documents)||snapshot.documents<snapshot.pages.length||
+     snapshot.documents>snapshot.pages.length*RETRIEVAL_BLOCK_DOCS)return false;
+  const refs=Array.from(snapshot.pages,pageReference);
+  return refs.every(Boolean)&&new Set(refs.map(pageKey)).size===refs.length;
 }
 function validDirectoryEntry(entry,snapshot){
   return !!entry&&Number.isSafeInteger(entry.df)&&entry.df>0&&entry.df<=snapshot.documents&&
     Array.isArray(entry.pages)&&entry.pages.length>0&&entry.pages.length<=entry.df&&
-    entry.pages.every((ordinal,i)=>Number.isSafeInteger(ordinal)&&ordinal>=0&&ordinal<snapshot.pages.length&&
+    Array.from(entry.pages).every((ordinal,i)=>Number.isSafeInteger(ordinal)&&ordinal>=0&&ordinal<snapshot.pages.length&&
       (i===0||ordinal>entry.pages[i-1]));
 }
 
 function validateBlock(block) {
-  if (!Array.isArray(block) || block.length > RETRIEVAL_BLOCK_DOCS ||
+  if (!Array.isArray(block) || !block.length || block.length > RETRIEVAL_BLOCK_DOCS ||
       block.reduce((sum, doc) => sum + projectionSize(doc), 0) > RETRIEVAL_BLOCK_CHARS) {
     throw Error('检索块超过工作集预算');
   }
@@ -44,9 +45,19 @@ function validateBlock(block) {
 
 export function createRetrievalWorker(store = createShardStore(), progress = () => {}) {
   let staging;
-  const transient=createBagCache();
+  const budget=retrievalBudget();
+  const transient=createBagCache({maxBytes:budget.bagBytes,maxDocs:budget.bagDocs});
   const same = (bags, block) => bags.length === block.length &&
     bags.every((bag, index) => bag.id === block[index].id && bag.search === block[index].search);
+
+  async function readPage(scope,value,ordinal){
+    const ref=pageReference(value,ordinal);
+    if(!ref)return null;
+    const page=await store.read(scope,ref.owner,ref.slot);
+    if(page===false)return false;
+    if(!validPage(page)||ref.anchor!==undefined&&pageAnchor(page[0].id)!==ref.anchor)return null;
+    return page;
+  }
 
   // Bounded term-to-page directory; derived data only, older snapshots remain readable.
   const DIRECTORY_LIMIT = 300000;
@@ -81,9 +92,9 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
       return latest===false?{status:'unavailable'}:latest?.generation!==snapshot.generation?{status:'changed'}:result;
     };
     for(const [ordinal,owner] of snapshot.pages.entries()){
-      const page=await store.read(scope,owner,ordinal);
+      const page=await readPage(scope,owner,ordinal);
       if(page===false)return {status:'unavailable'};
-      if(!validPage(page))return finish({status:'corrupt',reason:'page',page:ordinal+1});
+      if(!page)return finish({status:'corrupt',reason:'page',page:ordinal+1});
       documents+=page.length;indexPage(reconstructed,page,ordinal);
       if(ordinal%8===0)progress(id);
     }
@@ -113,8 +124,8 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
       const stats = corpusStats(terms);
       async function visit(consume) {
         for (const [ordinal, owner] of snapshot.pages.entries()) {
-          const page = await store.read(scope, owner, ordinal);
-          if (!validPage(page)) return false;
+          const page = await readPage(scope, owner, ordinal);
+          if (!page) return false;
           consume(page);
           if (ordinal % 16 === 0) progress(id);
         }
@@ -134,8 +145,8 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
         }
         const score = blockScorer(terms, stats);
         for (const ordinal of [...ordinals].sort((a,b) => a-b)) {
-          const page = await store.read(scope, snapshot.pages[ordinal], ordinal);
-          if (!validPage(page)) return invalidSnapshot();
+          const page = await readPage(scope, snapshot.pages[ordinal], ordinal);
+          if (!page) return invalidSnapshot();
           for (const bag of page) matches.add(bag.id, score(bag));
           progress(id);
         }
@@ -164,28 +175,41 @@ export function createRetrievalWorker(store = createShardStore(), progress = () 
         transient.clear();
         const previous = await store.stage(scope, generation);
         if (previous === false) return false;
-        staging = { scope, generation, previous, snapshot: { revision, generation, pages: [], documents: 0, tokens: 0, directory: new Map(), directorySize: 0 } };
+        const anchors=new Map();
+        const prior=previous&&validSnapshot(previous)?previous:null;
+        for(const [ordinal,value] of (prior?.pages||[]).entries()){
+          const ref=pageReference(value,ordinal);
+          if(ref.anchor!==undefined)anchors.set(ref.anchor,anchors.has(ref.anchor)?null:ordinal);
+        }
+        staging = { scope, generation, previous:prior, anchors, used:new Set(), snapshot: { revision, generation, pages: [], documents: 0, tokens: 0, directory: new Map(), directorySize: 0 } };
         return true;
       }
       case 'page': {
         validateBlock(block);
         if (staging?.scope !== scope || staging.generation !== generation) return false;
-        const { previous, snapshot } = staging;
+        const { previous, snapshot, anchors, used } = staging;
         const ordinal = snapshot.pages.length;
         if (ordinal >= RETRIEVAL_MAX_PAGES) return false;
-        const owner = previous?.pages?.[ordinal];
-        const saved = owner && await store.read(scope, owner, ordinal);
-        const prior = validPage(saved) ? saved : [];
-        if (owner && same(prior, block)) {
-          indexPage(snapshot, prior, ordinal);
-          snapshot.pages.push(owner);
-          snapshot.documents += block.length;
-          return { reused: true };
+        const anchor=pageAnchor(block[0].id);
+        const candidates=[...new Set([anchors.get(anchor),ordinal])].filter(i=>Number.isInteger(i)&&i<previous?.pages.length);
+        let prior=[];
+        for(const index of candidates){
+          const value=previous.pages[index],ref=pageReference(value,index);
+          if(used.has(pageKey(ref)))continue;
+          const saved=await readPage(scope,value,index);
+          if(!saved)continue;
+          if(same(saved,block)){
+            indexPage(snapshot,saved,ordinal);
+            snapshot.pages.push({...ref,anchor});used.add(pageKey(ref));
+            snapshot.documents+=block.length;
+            return index===ordinal?{reused:true}:{reused:true,moved:true};
+          }
+          if(!prior.length)prior=saved;
         }
         const bags = await readBags(block, prior);
         if (!await store.write(scope, generation, ordinal, bags)) return false;
         indexPage(snapshot, bags, ordinal);
-        snapshot.pages.push(generation);
+        snapshot.pages.push({owner:generation,slot:ordinal,anchor});
         snapshot.documents += block.length;
         return { reused: false };
       }

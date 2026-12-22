@@ -1,18 +1,19 @@
 import { bm25 } from './hybrid.js';
-import { clearIndex } from './index-store.js?v=4.8.0-rc.12';
+import { clearIndex } from './index-store.js?v=4.8.0-rc.24';
 import {
   RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS, RETRIEVAL_MAX_PAGES,
-  addStats, corpusStats, documentBlocks, projectionSize, queryTerms, streamScores, topCandidates, yieldRetrieval,
-} from './retrieval-blocks.js?v=4.8.0-rc.23';
+  addStats, corpusStats, documentBlocks, projectionSize, queryTerms, streamScores, retrievalBudget, topCandidates, yieldRetrieval,
+} from './retrieval-blocks.js?v=4.8.0-rc.24';
 
 export { RETRIEVAL_BLOCK_CHARS, RETRIEVAL_BLOCK_DOCS };
 
 export function createRetrieval() {
+  const budget=retrievalBudget();
   let worker, pending, active, clearing;
   let sequence = 0, retryAt = 0, failures = 0, fallbacks = 0, invalidSnapshots = 0, lastMs = 0;
   let lastStream = null;
   const streamMetrics = value => {lastStream=value;};
-  let warmed = { documents: 0, blocks: 0, reused: 0, peakChars: 0 };
+  let warmed = { documents: 0, blocks: 0, reused: 0, moved: 0, peakChars: 0 };
 
   function reset() {
     const previous = worker;
@@ -45,7 +46,7 @@ export function createRetrieval() {
     if (worker) return worker;
     if (Date.now() < retryAt || typeof Worker === 'undefined') return null;
     try {
-      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0-rc.23', import.meta.url), { type: 'module' });
+      const candidate = new Worker(new URL('./retrieval-worker.js?v=4.8.0-rc.24', import.meta.url), { type: 'module' });
       worker = candidate;
       candidate.onmessage = ({ data }) => {
         const request = pending;
@@ -162,7 +163,7 @@ export function createRetrieval() {
       }
       const resultScores = new Array(docs.length).fill(0);
       let index = 0;
-      await streamScores(() => docs, query, check, (_id, value) => { resultScores[index++] = value; }, undefined, {onMetrics:streamMetrics});
+      await streamScores(() => docs, query, check, (_id, value) => { resultScores[index++] = value; }, undefined, {maxBytes:budget.compactBytes,onMetrics:streamMetrics});
       return resultScores;
     });
   }
@@ -172,10 +173,10 @@ export function createRetrieval() {
       const generation = globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random();
       const header = { scope, generation, revision };
       if (!await send({ ...header, type: 'begin' })) return null;
-      const metrics = { documents: 0, blocks: 0, reused: 0, peakChars: 0 };
+      const metrics = { documents: 0, blocks: 0, reused: 0, moved: 0, peakChars: 0 };
       let committed = false;
       try {
-        for await (const block of documentBlocks(source, check)) {
+        for await (const block of documentBlocks(source, check, {stable:true})) {
           const chars = block.reduce((sum, doc) => sum + projectionSize(doc), 0);
           if (chars > RETRIEVAL_BLOCK_CHARS || metrics.blocks >= RETRIEVAL_MAX_PAGES) return null;
           const release = hooks.reserve?.(chars * 64 + block.length * 128 + 131072);
@@ -186,6 +187,7 @@ export function createRetrieval() {
             metrics.blocks++;
             metrics.documents += block.length;
             metrics.reused += Number(value.reused);
+            metrics.moved += Number(value.moved===true);
             metrics.peakChars = Math.max(metrics.peakChars, chars);
           } finally { release?.(); }
           if (hooks.yield) await hooks.yield();
@@ -222,7 +224,7 @@ export function createRetrieval() {
     return task(false, guard, async check => {
       fallbacks++;
       const top = topCandidates(limit);
-      const documents = await streamScores(source, query, check, top.add, hooks.yield, {onMetrics:streamMetrics});
+      const documents = await streamScores(source, query, check, top.add, hooks.yield, {maxBytes:budget.compactBytes,onMetrics:streamMetrics});
       return { matches: top.matches, documents };
     });
   }
@@ -240,7 +242,7 @@ export function createRetrieval() {
     stop();
     retryAt = 0;
     lastStream=null;
-    warmed = { documents: 0, blocks: 0, reused: 0, peakChars: 0 };
+    warmed = { documents: 0, blocks: 0, reused: 0, moved: 0, peakChars: 0 };
     const previous = clearing;
     const task = Promise.resolve(previous).then(() => clearIndex(scope));
     clearing = task;
@@ -251,8 +253,8 @@ export function createRetrieval() {
   function info() {
     const status = worker ? '运行中' : Date.now() < retryAt ? '冷却中' : '未启动';
     return '后台线程：' + status + '；故障 ' + failures + ' 次；本地回退 ' + fallbacks + ' 次；异常索引 ' + invalidSnapshots + ' 次；最近检索 ' +
-      lastMs + 'ms；已提交 ' + warmed.blocks + ' 块 / ' + warmed.documents + ' 文档，复用 ' + warmed.reused + ' 块' + (lastStream?'；最近流式检索 '+lastStream.passes+' 遍 / 估算保留 '+lastStream.peakBytes+' 字节':'');
+      lastMs + 'ms；已提交 ' + warmed.blocks + ' 块 / ' + warmed.documents + ' 文档，复用 ' + warmed.reused + ' 块（跨位置 '+warmed.moved+' 块）；检索缓存：'+(budget.profile==='low'?'低内存':'标准') + (lastStream?'；最近流式检索 '+lastStream.passes+' 遍 / 估算保留 '+lastStream.peakBytes+' 字节':'');
   }
 
-  return { scores, warm, warmBlocks, top, topBlocks, inspect, stop, clear, info, metrics: () => ({ ...warmed, failures, fallbacks, invalidSnapshots, lastMs, lastStream }) };
+  return { scores, warm, warmBlocks, top, topBlocks, inspect, stop, clear, info, metrics: () => ({ ...warmed, failures, fallbacks, invalidSnapshots, lastMs, lastStream, profile:budget.profile }) };
 }

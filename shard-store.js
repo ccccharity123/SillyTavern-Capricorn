@@ -1,4 +1,4 @@
-import { RETRIEVAL_MAX_PAGES } from './retrieval-blocks.js';
+import { RETRIEVAL_MAX_PAGES, pageReference, pageKey, obsoletePages } from './retrieval-blocks.js?v=4.8.0-rc.24';
 
 const DATABASE = 'capricorn-retrieval-shards-v1';
 
@@ -67,7 +67,7 @@ export function createShardStore(factory = globalThis.indexedDB, ranges = global
     return transact('readwrite', (scopes, pages, done, abort) => {
       current(scopes, scope, metadata => {
         if (typeof metadata.pending==='string'&&metadata.pending&&
-            !(Array.isArray(metadata.active?.pages)&&metadata.active.pages.includes(metadata.pending))) pages.delete(stagedPages(scope, metadata.pending));
+            !(Array.isArray(metadata.active?.pages)&&metadata.active.pages.some((value,i)=>pageReference(value,i)?.owner===metadata.pending))) pages.delete(stagedPages(scope, metadata.pending));
         scopes.put({ ...metadata, pending: generation }, scope);
         done(metadata.active ?? null);
       }, abort);
@@ -93,13 +93,15 @@ export function createShardStore(factory = globalThis.indexedDB, ranges = global
   }
 
   function publish(scope, generation, snapshot) {
-    if (snapshot.pages.length > RETRIEVAL_MAX_PAGES) return Promise.resolve(false);
+    if (!Array.isArray(snapshot?.pages)||snapshot.pages.length>RETRIEVAL_MAX_PAGES||snapshot.generation!==generation)
+      return Promise.resolve(false);
+    const refs=Array.from(snapshot.pages,pageReference);
+    if(!refs.every(Boolean)||new Set(refs.map(pageKey)).size!==refs.length)return Promise.resolve(false);
     return transact('readwrite', (scopes, pages, done, abort) => {
       current(scopes, scope, metadata => {
         if (metadata.pending !== generation) return;
-        for (const [index, owner] of (Array.isArray(metadata.active?.pages)?metadata.active.pages:[]).entries()) {
-          if (typeof owner==='string'&&snapshot.pages[index] !== owner) pages.delete([scope, owner, index]);
-        }
+        for(const ref of obsoletePages(Array.isArray(metadata.active?.pages)?metadata.active.pages:[],snapshot.pages))
+          pages.delete([scope,ref.owner,ref.slot]);
         scopes.put({ active: snapshot }, scope);
         done(true);
       }, abort);
@@ -110,7 +112,8 @@ export function createShardStore(factory = globalThis.indexedDB, ranges = global
     return transact('readwrite', (scopes, pages, done, abort) => {
       current(scopes, scope, metadata => {
         if (metadata.pending !== generation) return;
-        pages.delete(stagedPages(scope, generation));
+        if(!(Array.isArray(metadata.active?.pages)&&metadata.active.pages.some((value,i)=>pageReference(value,i)?.owner===generation)))
+          pages.delete(stagedPages(scope, generation));
         if (metadata.active) scopes.put({ active: metadata.active }, scope);
         else scopes.delete(scope);
         done(true);
