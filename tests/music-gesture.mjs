@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createTransportTap} from '../music-gesture.js';
+const f=()=>{let time=100;return {guard:createTransportTap({now:()=>time}),advance:n=>time+=n}};
+const event=(patch={})=>({pointerId:1,clientX:150,clientY:120,button:0,isPrimary:true,detail:1,isTrusted:true,...patch});
+test('normal mobile transport tap accepted exactly once',()=>{const {guard:g}=f();g.down(event());g.up(event());assert.equal(g.allow(event()),true);assert.equal(g.allow(event()),false)});
+test('system edge drag cannot toggle transport',()=>{const {guard:g}=f();g.down(event({clientY:21}));g.up(event());assert.equal(g.allow(event()),false)});
+test('swipes disqualify a transport click even when movement ends back over button',()=>{const {guard:g}=f();g.down(event());g.move(event({clientY:170}));g.up(event());assert.equal(g.allow(event()),false)});
+test('pointer cancellation or focus transition invalidates delayed click',()=>{const {guard:g}=f();g.down(event());g.up(event());g.cancel();assert.equal(g.allow(event()),false);assert.equal(g.allow(event({detail:0})),false)});
+test('first deliberate complete tap after focus returns succeeds',()=>{const {guard:g}=f();g.cancel();g.down(event());g.up(event());assert.equal(g.allow(event()),true)});
+test('keyboard and accessibility clicks still work without pointer events',()=>{const {guard:g,advance}=f();assert.equal(g.allow(event({detail:0})),true);g.cancel();advance(801);assert.equal(g.allow(event({detail:0})),true);assert.equal(g.allow(event({detail:0,isTrusted:false})),false)});
+test('secondary pointer cannot trigger transport',()=>{const {guard:g}=f();g.down(event({isPrimary:false}));g.up(event());assert.equal(g.allow(event()),false)});

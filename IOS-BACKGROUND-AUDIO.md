@@ -1,5 +1,9 @@
 # iPhone TT：后台播放与系统音频会话
 
+## 4.8.5 大面板手势
+
+用户验证 playback 模式能够正常后台播放，只有大面板拉下状态栏时停止。iOS 默认 playback（显式经典设置仍保留），隔离面板滑动与播放按钮误触，不在暂停且保留音源时释放 playback 类别，等待具体诊断和真机复验。
+
 ## 4.8.4 历史兼容路径
 
 对照旧 V2.7.5-alpha 的 [music.js](https://github.com/ccccharity123/SillyTavern-Capricorn/blob/ecf3fb1a4499bea2b609ac86697ac119304afb29/music.js)，移动端默认恢复经典路径：单一挂载原生音频、原始远程封面、同文档 MediaSession、无强制 AudioSession 类型。新模式先注册真实元数据及媒体按键，再实际起播；诊断新增会话所有权和挂载数。用户可试验 playback 模式。下方 4.8.3 宿主限制和测试仍适用，但新版不默认设置 playback，且需真机验证经典路径是否修复。

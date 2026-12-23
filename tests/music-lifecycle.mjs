@@ -115,3 +115,12 @@ test('audio session interruption with no pause event waits for actual release',a
  f.emit('session',{interrupted:false});assert.equal(f.calls.length,1);
  await f.flush();
 });
+test('stale playing event cannot erase an actual interruption pause',async()=>{
+ const f=fixture({},()=>Promise.reject(new DOMException('blocked','NotAllowedError')));
+ f.emit('blur');f.emit('pause',{paused:true});await f.flush();
+ assert.equal(f.recovery.status().pending,true);
+ f.emit('playing',{paused:true});
+ assert.equal(f.recovery.status().pending,true);
+ f.emit('focus');await f.flush();
+ assert.equal(f.calls.length,2);
+});

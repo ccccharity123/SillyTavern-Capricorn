@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMediaElement,createClassicMediaSession} from '../music-system-media.js';
+import {createMediaElement,createClassicMediaSession,releaseSessionOnPause} from '../music-system-media.js';
 function fixture(){
   const calls=[], handlers=new Map(), elements=[];
   const session={metadata:null,playbackState:'none',setActionHandler(a,h){handlers.set(a,h);calls.push(['action',a,h])},setPositionState(v){calls.push(['position',v])}};
@@ -88,4 +88,11 @@ test('unsupported media API degrades cleanly without blocking actual audio',()=>
   const {audio,track,cover}=setup();
   audio.ownerDocument.defaultView={navigator:{}};
   const media=createClassicMediaSession(audio);assert.doesNotThrow(()=>media.sync(track,cover));assert.match(media.status().diagnostic,/不可用/);
+});
+
+test('mobile playback mode retains session on pause with actual source, releases for empty source or other modes',()=>{
+  assert.equal(releaseSessionOnPause({mobile:true,mode:'playback',hasSource:true}),false);
+  assert.equal(releaseSessionOnPause({mobile:true,mode:'playback',hasSource:false}),true);
+  assert.equal(releaseSessionOnPause({mobile:true,mode:'classic',hasSource:true}),true);
+  assert.equal(releaseSessionOnPause({mobile:false,mode:'playback',hasSource:true}),true);
 });

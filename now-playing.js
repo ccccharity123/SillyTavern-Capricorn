@@ -1,3 +1,4 @@
+import { createTransportTap } from './music-gesture.js?v=4.8.5';
 import {viewport,playerRect} from './viewport.js';
 import { icon } from './icons.js';
 import { popover } from './ui-popover.js';
@@ -29,7 +30,7 @@ const ICONS = {
 };
 const sizeLabels = { compact: '悬浮卡片', half: '半屏', large: '大半屏' };
 
-export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play, move, remove, volume, mode, quality }) {
+export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play, move, remove, volume, mode, quality, onPlayerGesture }) {
   const panel = D.createElement('section');
   panel.className = 'cap-full-player cap-player-layout';
   panel.dataset.capricornPlayer = "";
@@ -37,6 +38,11 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
   const media = W.matchMedia ? W.matchMedia.bind(W) : () => null;
   const coarse = media('(pointer: coarse)');
   const mobile = android || Boolean(coarse && coarse.matches);
+  const apple=/iPhone|iPad|iPod/i.test(W.navigator.userAgent)||(W.navigator.platform==='MacIntel'&&W.navigator.maxTouchPoints>1);
+  if(apple)panel.dataset.appleMedia='true';
+  const transportTap=createTransportTap();
+  let systemAway=false, quietUntil=0;
+  const uiQuiet=()=>D.hidden||systemAway||Date.now()<quietUntil;
   const motion = media('(prefers-reduced-motion: reduce)');
   const transparency = media('(prefers-reduced-transparency: reduce)');
   const reduce = () => Boolean((motion && motion.matches) || (transparency && transparency.matches) ||
@@ -46,7 +52,7 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
   let observedComposer = null;
   const composerObserver = W.ResizeObserver ? new W.ResizeObserver(scheduleViewport) : null;
   function fitViewport() {
-    if (panel.hidden) return;
+    if (panel.hidden || uiQuiet()) return;
     panel.dataset.light = String(Boolean(transparency?.matches));
     const box = viewport(W);
     const computed = W.getComputedStyle(q('.cap-fp-safe'));
@@ -77,7 +83,7 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
     panel.style.setProperty('--cap-rect-h', rect.h + 'px');
   }
   function scheduleViewport() {
-    if (viewportFrame || panel.hidden) return;
+    if (viewportFrame || panel.hidden || uiQuiet()) return;
     viewportFrame = W.requestAnimationFrame(() => { viewportFrame = 0; fitViewport(); });
   }
   function mediaListener(query, method) {
@@ -92,7 +98,25 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
   }
   mediaListener(motion, 'add');
   mediaListener(transparency, 'add');
-  function visibility() { if (!D.hidden) { scheduleViewport(); refresh(); } }
+  function quietPlayer() {
+    if(!apple||dead)return;
+    systemAway=true;
+    transportTap.cancel();
+    resetSheetGesture();
+    dragging=false;delete panel.dataset.seeking;volumeDragging=false;
+    if(viewportFrame)W.cancelAnimationFrame(viewportFrame);viewportFrame=0;
+    panel.dataset.systemAway='true';
+  }
+  function resumePlayer(){
+    if(D.hidden)return;
+    systemAway=false;quietUntil=0;delete panel.dataset.systemAway;
+    scheduleViewport();refresh();
+  }
+  function visibility() { if(D.hidden)quietPlayer();else resumePlayer(); }
+  W.addEventListener('blur',quietPlayer);
+  W.addEventListener('focus',resumePlayer);
+  W.addEventListener('pagehide',quietPlayer);
+  W.addEventListener('pageshow',resumePlayer);
   D.addEventListener('visibilitychange', visibility);
   panel.hidden = true;
   panel.setAttribute('aria-label', '声屿播放器');
@@ -691,7 +715,7 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
   function updateTime(){
     if(D.hidden)return;
     emitIsland();
-    if(panel.hidden)return;
+    if(panel.hidden||uiQuiet())return;
     const now=Date.now();if(!dragging && now-lastTimePaint<180)return;lastTimePaint=now;
     const time=audio.currentTime||0,duration=Number.isFinite(audio.duration)?audio.duration:0;
     if(Number(seek.max)!==duration)seek.max=duration;
@@ -738,7 +762,7 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
       else{lyricTasks.cancel();lines=[];lyricIdentity='';lyricStatus='';}
     }
     emitIsland();
-    if(panel.hidden)return;
+    if(panel.hidden||uiQuiet())return;
     q('[data-heading]').textContent=resolving?'正在加载':started&&!audio.paused?'正在播放':'声屿';
     q('[data-status]').textContent=statusText||'';
     q('h2').textContent=track?.title||'尚未播放';
@@ -799,7 +823,17 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
   for (const el of panel.querySelectorAll('button[data-close]')) {
     el.onclick = () => closePanel();
   }
-  q('[data-toggle]').onclick = toggle;
+  const transportButton=q('[data-toggle]');
+  if(apple){
+    transportButton.addEventListener('pointerdown',e=>transportTap.down(e));
+    transportButton.addEventListener('pointermove',e=>transportTap.move(e));
+    transportButton.addEventListener('pointerup',e=>transportTap.up(e));
+    transportButton.addEventListener('pointercancel',()=>transportTap.cancel());
+  }
+  transportButton.onclick=e=>{
+    if(apple&&(D.hidden||systemAway||!transportTap.allow(e))){onPlayerGesture?.('拦截非完整播放按钮点击');return}
+    toggle?.('player-button');
+  };
   // Clean single-tap progression on artwork (no click/dblclick race):
   // compact -> half -> large -> toggle lyrics/cover
   let suppressSheetClick = false;
@@ -814,7 +848,12 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
   const sheetOrder = ['compact', 'half', 'large'];
   let sheetDrag = null;
   const grabber = q('.cap-fp-grabber');
+  function resetSheetGesture(){
+    if(sheetDrag){try{if(panel.hasPointerCapture?.(sheetDrag.id))panel.releasePointerCapture(sheetDrag.id)}catch{}}
+    sheetDrag=null;panel.classList.remove('is-sheet-dragging');panel.style.transform='';
+  }
   function onSheetDown(event) {
+    if(apple&&(uiQuiet()||event.clientY<44||!event.target.closest('.cap-fp-grabber,.cap-fp-heading'))){resetSheetGesture();return}
     if (Date.now()-openedAt < 450) return;
     if (event.button != null && event.button !== 0) return;
     if (event.target.closest('button, input, select, textarea, a, .cap-fp-detail, .cap-fp-inline')) return;
@@ -874,10 +913,14 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
       panel.style.transform = '';
     }
   }
+  panel.addEventListener('pointerdown',e=>{if(apple&&systemAway&&!D.hidden&&e.isTrusted)resumePlayer();},true);
   panel.addEventListener('pointerdown', onSheetDown);
   panel.addEventListener('pointermove', onSheetMove);
   panel.addEventListener('pointerup', onSheetEnd);
-  panel.addEventListener('pointercancel', () => {sheetDrag=null;panel.classList.remove('is-sheet-dragging');panel.style.transform='';});
+  panel.addEventListener('pointercancel', () => {
+    resetSheetGesture();
+    if(apple){transportTap.cancel();quietUntil=Date.now()+350;onPlayerGesture?.('播放器 pointercancel');}
+  });
   if (grabber) {
     grabber.onclick = event => {
       if (suppressSheetClick) { suppressSheetClick = false; event.preventDefault(); return; }
@@ -887,7 +930,7 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
 
   // Global keyboard shortcuts while player is open (Space, ArrowLeft/Right ±5s, Esc)
   function onDocKeyDown(event) {
-    if (panel.hidden || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (panel.hidden || uiQuiet() || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
     if (D.querySelector('.cap-dialog-overlay, .cap-ui-portal, .shiyi-overlay, .cap-song-picker-overlay, .cap-recall')) return;
     const tag = event.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable) return;
@@ -896,7 +939,7 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
       closePanel();
     } else if (event.key === ' ' && tag !== 'BUTTON') {
       event.preventDefault();
-      toggle?.();
+      toggle?.('player-keyboard');
     } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && Number.isFinite(audio.duration)) {
       event.preventDefault();
       const delta = event.key === 'ArrowRight' ? 5 : -5;
@@ -918,6 +961,7 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
     q('[data-elapsed]').textContent = clock(Number(seek.value));
   };
   seek.onchange = () => {
+    if (uiQuiet()){endSeek();return;}
     if (Number.isFinite(audio.duration)) audio.currentTime = Number(seek.value);
     endSeek();
   };
@@ -966,6 +1010,8 @@ export function mountNowPlaying({ D, W, audio, shared, state, toggle, next, play
       cancelCloseAnim();
       D.removeEventListener('keydown', onDocKeyDown);
       D.removeEventListener('visibilitychange',visibility);
+      W.removeEventListener('blur',quietPlayer);W.removeEventListener('focus',resumePlayer);
+      W.removeEventListener('pagehide',quietPlayer);W.removeEventListener('pageshow',resumePlayer);
       for(const event of events)audio.removeEventListener(event,event==='timeupdate'?onTime:refresh);
       img.onload=img.onerror=null;
       img.removeAttribute('src');

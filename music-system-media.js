@@ -78,3 +78,8 @@ export function createClassicMediaSession(audio){
   return {sync,clear,position,setHandlers(value){handlers=value;actionsBound=false},
     status:()=>({diagnostic,actions:actionCount,owned:!!metadata&&session?.metadata===metadata,state:session?.playbackState||'unknown'})};
 }
+
+// A paused source remains a legitimate system-media target in mobile playback mode.
+export function releaseSessionOnPause({mobile,mode,hasSource}){
+  return !mobile||mode!=='playback'||!hasSource;
+}

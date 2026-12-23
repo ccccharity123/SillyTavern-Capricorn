@@ -74,7 +74,7 @@ export function createPlaybackRecovery({read, play, log=()=>{}, now=()=>Date.now
     const returning=(wasAway&&!isAway)||(wasInterrupted&&!interrupted);
     const lifecycle=departing||returning||['focus','pageshow','resume','visibility','session'].includes(event);
     if(!s.eligible){reset();return;}
-    if(event==='playing'){pending=false;pauseAt=null;result='playing';return;}
+    if(event==='playing'&&!s.paused){pending=false;pauseAt=null;result='playing';return;}
     if(departing){
       // Never infer intent from an old, unclassified foreground pause.
       if(!s.paused||priorPlaying||recent(pauseAt)||episode&&pending){

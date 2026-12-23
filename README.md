@@ -1,6 +1,6 @@
 # 摩羯座 · Capricorn
 
-SillyTavern 扩展。当前版本 **4.8.4（正式版）**。
+SillyTavern 扩展。当前版本 **4.8.5（正式版）**。
 
 正式版兼容 V7.0/V7.1/V7.2 预设，拾忆 0.8.12；保留 RC24 检索、备份及播放器基础。Node 自动化通过不等同于浏览器、真实宿主及实体设备认证；已知限制见 [KNOWN_ISSUES.md](KNOWN_ISSUES.md)，尤其是后台播放、同名卡切换事件时序与 IndexedDB 实际事务。
 

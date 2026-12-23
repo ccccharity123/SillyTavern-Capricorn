@@ -3926,3 +3926,15 @@ body[data-cap-look="dark"] .cap-full-player.cap-player-layout[data-size] { --gla
   margin: 4px 0 0;
   overflow-wrap: anywhere;
 }
+
+/* iOS: native notification/control-center gesture must win over sheet gestures. */
+.cap-full-player.cap-player-layout[data-apple-media="true"] :is(.cap-fp-header,.cap-fp-main,.cap-current-lyric) {
+  touch-action: pan-y;
+}
+.cap-full-player.cap-player-layout[data-apple-media="true"] :is(.cap-fp-grabber,.cap-fp-heading) {
+  touch-action: none;
+}
+.cap-full-player[data-system-away="true"], .cap-full-player[data-system-away="true"] * {
+  animation-play-state: paused !important;
+  transition: none !important;
+}

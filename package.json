@@ -1,11 +1,11 @@
 {
   "name": "capricorn-tavern-extension",
-  "version": "4.8.4",
+  "version": "4.8.5",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.mjs",
-    "test:stress": "node --test tests/memory-priority.mjs tests/recall-stability.mjs tests/cast-network.mjs tests/continuity.mjs tests/message-catalog.mjs tests/memory-integrity.mjs tests/review-checkpoint.mjs tests/retrieval-recovery.mjs tests/corpus-revision.mjs tests/chapter-recall.mjs tests/recall-budget.mjs tests/memory-restore-undo.mjs tests/memory-checkpoints.mjs tests/memory-health.mjs tests/history-recall.mjs tests/plot-continuity.mjs tests/causal-recall.mjs tests/thread-progress.mjs tests/story-calendar.mjs tests/plot-links.mjs tests/knowledge-delta.mjs tests/knowledge-facets.mjs tests/world-state.mjs tests/plot-stage.mjs tests/memory-lifecycle.mjs tests/retrieval-performance.mjs tests/shard-incremental.mjs tests/preset-integration.mjs tests/music-lifecycle.mjs tests/music-system-media.mjs",
+    "test:stress": "node --test tests/memory-priority.mjs tests/recall-stability.mjs tests/cast-network.mjs tests/continuity.mjs tests/message-catalog.mjs tests/memory-integrity.mjs tests/review-checkpoint.mjs tests/retrieval-recovery.mjs tests/corpus-revision.mjs tests/chapter-recall.mjs tests/recall-budget.mjs tests/memory-restore-undo.mjs tests/memory-checkpoints.mjs tests/memory-health.mjs tests/history-recall.mjs tests/plot-continuity.mjs tests/causal-recall.mjs tests/thread-progress.mjs tests/story-calendar.mjs tests/plot-links.mjs tests/knowledge-delta.mjs tests/knowledge-facets.mjs tests/world-state.mjs tests/plot-stage.mjs tests/memory-lifecycle.mjs tests/retrieval-performance.mjs tests/shard-incremental.mjs tests/preset-integration.mjs tests/music-lifecycle.mjs tests/music-system-media.mjs tests/music-gesture.mjs",
     "test:release": "npm test && node --check index.js"
   },
   "engines": {

@@ -1,5 +1,9 @@
 # Capricorn 架构
 
+## 4.8.5 iOS 面板隔离
+
+music-gesture.js 验证完整触点序列。now-playing.js 以可见性、失焦及触点取消隔离系统手势与面板 UI。音频元素独立于面板；playback 模式保留已暂停且仍有音源的会话类型，避免主动暂停时丢弃系统卡片；不伪造播放状态。
+
 ## 4.8.4 系统媒体所有权
 
 移动端由 music-system-media.js 创建经典原生媒体元素与同文档媒体会话控制器；独立的 music-lifecycle.js 收敛真实媒体中断。未绑定实际音源时不注册，载入前绑定元数据及动作，实际播放状态来自真实元素。桌面保留原有音量与封面路径。移动端 Web Audio 元素保持未连接；系统会话默认不改 AudioSession 类型，可经设置试验 playback。
