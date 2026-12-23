@@ -1,6 +1,6 @@
 import { icon } from './icons.js';
 import { popover } from './ui-popover.js';
-import { fuzzy } from './traces.js?v=4.8.5';
+import { fuzzy } from './traces.js?v=4.8.6';
 import { viewport } from './viewport.js';
 import { attachSegmentSlider, prefersReducedMotion } from './ui-motion.js';
 import { uiToast } from './ui-dialog.js';
@@ -575,7 +575,7 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
   let swipeStart = null;
   function onDockTouchStart(event) {
     if (dock.classList.contains('shiyi-collapsed') || event.touches.length !== 1) return;
-    if (event.target.closest('input, textarea, select')) return;
+    if (event.target.closest('input, textarea, select, .cap-visual-scroll')) { swipeStart=null; return; }
     swipeStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
   }
   function onDockTouchEnd(event) {
@@ -604,6 +604,8 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
         if (key !== current) {
           searches.clear();
           delete filters.table;
+          delete filters.tableVisualMode;
+          delete filters.tableVisualFocus;
           delete filters.dossier;
           popover.closeWithin(dock);
           closeFallback();

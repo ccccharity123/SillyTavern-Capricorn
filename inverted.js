@@ -1,4 +1,4 @@
-import {tokenize} from './hybrid.js?v=4.8.5';
+import {tokenize} from './hybrid.js?v=4.8.6';
 export function createInverted(){const docs=new Map(),post=new Map();let total=0;
 function remove(id){const b=docs.get(id);if(!b)return;for(const t of b.f.keys()){const p=post.get(t);p.delete(id);if(!p.size)post.delete(t);}total-=b.n;docs.delete(id);}
 function put(id,text,cached){if(docs.get(id)?.text===text)return;remove(id);const tokens=cached?null:tokenize(text),f=cached?cached.f:new Map();if(tokens)for(const t of tokens)f.set(t,(f.get(t)||0)+1);const n=cached?cached.n:tokens.length;docs.set(id,{text,f,n});total+=n;for(const [t,n] of f){if(!post.has(t))post.set(t,new Map());post.get(t).set(id,n);}}
