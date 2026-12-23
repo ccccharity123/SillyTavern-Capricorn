@@ -124,3 +124,54 @@ test('stale playing event cannot erase an actual interruption pause',async()=>{
  f.emit('focus');await f.flush();
  assert.equal(f.calls.length,2);
 });
+
+function retryFixture(play){
+ let now=5000,next=0;const jobs=new Map(),calls=[];
+ const state={key:1,eligible:true,paused:false,hidden:false,interrupted:false,focused:true};
+ const recovery=createPlaybackRecovery({read:()=>({...state}),now:()=>now,foregroundRetries:2,
+   schedule:(fn,delay)=>{const id=++next;jobs.set(id,{fn,at:now+delay});return id},
+   unschedule:id=>jobs.delete(id),play:info=>{calls.push(info);return play(info,state,calls.length)}});
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ const emit=(event,update={})=>{Object.assign(state,update);recovery.notify(event)};
+ const advance=async n=>{now+=n;for(const [id,job] of [...jobs])if(job.at<=now){jobs.delete(id);job.fn()}await flush()};
+ return {state,recovery,calls,jobs,emit,advance,flush};
+}
+test('mobile foreground retries twice after failure without duplicate listeners or concurrent play',async()=>{
+ const f=retryFixture((info,state,n)=>{if(n===4){state.paused=false;return Promise.resolve()}return Promise.reject(Error('session not ready'))});
+ f.emit('blur',{focused:false});f.emit('pause',{paused:true});await f.flush();
+ f.emit('focus',{focused:true});await f.flush();assert.equal(f.calls.length,2);assert.equal(f.jobs.size,1);
+ f.emit('pageshow');f.emit('visibility');assert.equal(f.jobs.size,1);
+ await f.advance(399);assert.equal(f.calls.length,2);
+ await f.advance(1);assert.equal(f.calls.length,3);assert.equal(f.jobs.size,1);
+ await f.advance(400);assert.equal(f.calls.length,4);assert.equal(f.state.paused,false);assert.equal(f.jobs.size,0);
+ f.emit('focus');await f.advance(5000);assert.equal(f.calls.length,4);
+});
+test('mobile foreground retry canceled on manual pause, source change, successful playing, renewed background or destroy',async()=>{
+ for(const action of ['manual','track','playing','background','destroy','interrupt','late']){
+  const f=retryFixture(()=>Promise.reject(Error('not ready')));
+  f.emit('playing');f.emit('focus',{paused:true});await f.flush();assert.equal(f.jobs.size,1,action);
+  if(action==='manual'){f.state.eligible=false;f.recovery.cancel()}
+  if(action==='track')f.state.key=2;
+  if(action==='playing')f.emit('playing',{paused:false});
+  if(action==='background')f.emit('pagehide',{hidden:true,focused:false});
+  if(action==='destroy')f.recovery.destroy();
+  if(action==='interrupt')f.emit('session',{interrupted:true});
+  await f.advance(action==='late'?3000:400);
+  assert.equal(f.calls.length,1,action);assert.equal(f.jobs.size,0,action);
+ }
+});
+test('mobile foreground retries are capped even if every request fails',async()=>{
+ const f=retryFixture(()=>Promise.reject(Error('denied')));
+ f.emit('playing');f.emit('focus',{paused:true});await f.flush();
+ await f.advance(400);await f.advance(400);await f.advance(400);
+ f.emit('pageshow');f.emit('focus');await f.advance(4000);
+ assert.equal(f.calls.length,3);assert.equal(f.recovery.status().returnCount,3);
+});
+test('mobile retry does not overlap an unresolved play request',async()=>{
+ let reject;const f=retryFixture(()=>new Promise((_,r)=>{reject=r}));
+ f.emit('playing');f.emit('focus',{paused:true});f.emit('pageshow');
+ await f.advance(1000);assert.equal(f.calls.length,1);assert.equal(f.jobs.size,0);
+ reject(Error('not ready'));await f.flush();assert.equal(f.jobs.size,1);
+ await f.advance(400);assert.equal(f.calls.length,2);
+ f.recovery.destroy();
+});

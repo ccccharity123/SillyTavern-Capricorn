@@ -1,6 +1,6 @@
 /* Capricorn Apple Spotlight · 全局功能速达与指令搜索 */
 import { icon } from './icons.js';
-import { fuzzy } from './traces.js?v=4.8.6';
+import { fuzzy } from './traces.js?v=4.8.7';
 import { prefersReducedMotion } from './ui-motion.js';
 
 export function createSpotlight({ D, W, getItems }) {

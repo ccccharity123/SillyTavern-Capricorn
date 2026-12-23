@@ -1,6 +1,6 @@
-import { authoritativePayloads } from './legacy-content.js?v=4.8.6';
-import { createMediaElement, createClassicMediaSession, releaseSessionOnPause } from './music-system-media.js?v=4.8.6';
-import { createPlaybackRecovery } from './music-lifecycle.js?v=4.8.6';
+import { authoritativePayloads } from './legacy-content.js?v=4.8.7';
+import { createMediaElement, createClassicMediaSession, releaseSessionOnPause } from './music-system-media.js?v=4.8.7';
+import { createPlaybackRecovery } from './music-lifecycle.js?v=4.8.7';
 import { createPlaybackCheckpoint } from './music-checkpoint.js';
 import { createBgmIndex } from './bgm-index.js';
 import { commitMusicBackup, undoMusicImport } from './backup.js?v=4.7.0-rc.2';
@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 import { closeLibraryMenus, libraryButton, libraryMenu } from './ui-library.js';
 import { lastItem } from './compat.js';
 /* 声屿 v0.8 | TavernHelper 全局脚本。仅本地歌单；不提供未授权网易云登录/音源。 */
-import { mountNowPlaying } from './now-playing.js?v=4.8.6';
+import { mountNowPlaying } from './now-playing.js?v=4.8.7';
 import { uiAlert, uiConfirm, uiPrompt, uiToast } from './ui-dialog.js';
 export async function startMusic(shared){
 'use strict';
@@ -273,6 +273,7 @@ const recovery=createPlaybackRecovery({
    paused:audio.paused,hidden:D.hidden,focused:D.hasFocus?.(),interrupted:systemAudioSession?.state==='interrupted'}),
  play:()=>{requestPlaybackSession();applyGain(1);updateMedia({prepare:true});return audio.play();},
  log:logLifecycle,
+ foregroundRetries:mobileMedia?2:0,
 });
 function onLifecycle(kind){
  if(disposed)return;
@@ -522,7 +523,7 @@ async function playQueued(index,resumeAt=0,preferOnline=false){
  }else if(!ok&&!manual)throw Error('请启用网易云并填写访问密钥');if(!alive())return;if(!ok)throw Error('未能加载完整音源，请查看播放诊断');resolving=false;recovery.notify(audio.paused?'pause':'playing');rememberPlay(t);storePlayback();updateMedia();render();trace('播放成功：'+actualQuality+(volumeCapability()?'':' · 当前音源请使用系统音量键'));
  }catch(e){if(!alive())return;resolving=false;audioError=e.name==='NotAllowedError'?'系统要求再次点击播放':e.message;updateMedia();render();trace(audioError)}
 }
-function diagnostic(){return ['声屿 2.7.16','系统媒体会话：'+(mediaSession?'支持':'不支持'),'移动端媒体模式：'+(mobileMedia?mobileSessionMode():'桌面'),'同文档媒体注册：'+JSON.stringify(classicMedia?.status()||null),'已连接音频元素：'+[nativeAudio,graphAudio].filter(a=>a.isConnected).length,'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'音频会话错误：'+(sessionError||'无'),'宿主：'+W.navigator.userAgent,'页面状态：'+D.visibilityState,'页面焦点：'+String(D.hasFocus?.()),'媒体暂停：'+String(audio.paused),'媒体已开始：'+String(started),'主动暂停：'+String(manualPause),'中断恢复：'+JSON.stringify(recovery.status()),'聊天：'+chatId(),'角色识别：'+JSON.stringify(character()),'当前角色歌单：'+current,'选中歌单：'+selected,'宿主角色字段：'+JSON.stringify({characterId:context().characterId,character_id:context().character_id,name2:context().name2,groupId:context().groupId}),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(backgroundPriority())+(mobileMedia?'（移动端固定）':''),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+(classicMedia?.status().diagnostic||mediaDiagnostic),'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog,'播放器大面板：'+String(fullPlayer?.isOpen()),'前后台事件：',...lifecycleLog].join('\n')}
+function diagnostic(){return ['声屿 2.7.17','系统媒体会话：'+(mediaSession?'支持':'不支持'),'移动端媒体模式：'+(mobileMedia?mobileSessionMode():'桌面'),'同文档媒体注册：'+JSON.stringify(classicMedia?.status()||null),'已连接音频元素：'+[nativeAudio,graphAudio].filter(a=>a.isConnected).length,'系统音频会话：'+(systemAudioSession?.type||'不支持'),'系统音频状态：'+(systemAudioSession?.state||'未知'),'音频会话错误：'+(sessionError||'无'),'宿主：'+W.navigator.userAgent,'页面状态：'+D.visibilityState,'页面焦点：'+String(D.hasFocus?.()),'媒体暂停：'+String(audio.paused),'媒体已开始：'+String(started),'主动暂停：'+String(manualPause),'中断恢复：'+JSON.stringify(recovery.status()),'聊天：'+chatId(),'角色识别：'+JSON.stringify(character()),'当前角色歌单：'+current,'选中歌单：'+selected,'宿主角色字段：'+JSON.stringify({characterId:context().characterId,character_id:context().character_id,name2:context().name2,groupId:context().groupId}),'跟随状态：'+String(observedStory)+' / '+String(pendingScope),'后台播放优先：'+String(backgroundPriority())+(mobileMedia?'（移动端固定）':''),'音频通道：'+(activeAudio===nativeAudio?'HTMLAudioElement':'Web Audio'),'原生直播放优先：'+String(preferNativeAudio()),'媒体静音：'+String(audio.muted),'媒体音量：'+String(audio.volume),'目标音量：'+String(targetVolume()),'媒体元数据：'+(classicMedia?.status().diagnostic||mediaDiagnostic),'系统媒体构造器：'+(mediaMetadataCtor?'支持':'不支持'),'音量引擎：'+volumeBackend(),'音频上下文：'+(audioContext?.state||'未创建'),'歌曲：'+(playing?.title||'无'),'网易云ID：'+(playing?.neteaseId||'无'),'封面：'+coverState,'音质：'+actualQuality,'readyState：'+audio.readyState,'networkState：'+audio.networkState,'媒体错误：'+(audio.error?.code||0),'状态：'+audioError,...playbackLog,'播放器大面板：'+String(fullPlayer?.isOpen()),'前后台事件：',...lifecycleLog].join('\n')}
 function nextTrack(direction=1){if(!queue.length){let tracks=audioTracks();if(!tracks.length)return;queue=tracks.slice();queueRevision++;queueIndex=0;queuePlaylistName=db.playlists[selected]?.name||'声屿';return playQueued(0)}let i=queueIndex;if(playMode==='shuffle'&&queue.length>1){let n=Math.floor(Math.random()*(queue.length-1));i=n>=i?n+1:n}else i=(i+direction+queue.length)%queue.length;playQueued(i)}
 async function toggleAudio(origin='other'){
   logLifecycle('toggle:'+ (typeof origin==='string'?origin:'legacy-button')+' | panel='+String(fullPlayer?.isOpen()));
@@ -1566,7 +1567,7 @@ W[INSTANCE]={
   backgroundPriorityLocked(){return mobileMedia},
   mobileSystemMedia(){return mobileMedia},
   mobileSessionMode,
-  setMobileSessionMode(mode){if(!mobileMedia)return;releasePlaybackSession();db.settings.mobileAudioSessionMode=mode==='playback'?'playback':'classic';save();if(!audio.paused)requestPlaybackSession()},
+  setMobileSessionMode(mode){if(!mobileMedia)return;recovery.cancel();releasePlaybackSession();db.settings.mobileAudioSessionMode=mode==='playback'?'playback':'classic';save();if(!audio.paused)requestPlaybackSession()},
   setBackgroundPriority(value){
     if(mobileMedia)return true;
     db.settings.audioBackgroundPreference=Boolean(value);if(!value)recovery.cancel();save();

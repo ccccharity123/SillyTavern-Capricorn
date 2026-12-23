@@ -1,14 +1,16 @@
 // A bounded, event-driven recovery policy for the *current* media element only.
 // No background timer, keepalive audio, network reload or simulated playback.
-export function createPlaybackRecovery({read, play, log=()=>{}, now=()=>Date.now(), grace=1800}){
+export function createPlaybackRecovery({read, play, log=()=>{}, now=()=>Date.now(), grace=1800,foregroundRetries=0,retryDelay=400,retryWindow=2400,schedule=setTimeout,unschedule=clearTimeout}){
   let key, revision=0, closed=false, blurred=false, pageAway=false, frozen=false, lastPlaying=false;
   let hidden=false, interrupted=false, lastFocused=null, episode=false, pending=false;
   let pauseAt=null, boundaryAt=null, awayAttempted=false, returnAttempted=false, inFlight=null;
-  let result='idle', attempts=0;
+  let result='idle', attempts=0, returnCount=0, returnAt=null, timer=null;
+  const maxReturn=1+Math.max(0,Math.min(2,Math.floor(foregroundRetries)||0));
+  function clearRetry(){if(timer!==null){unschedule(timer);timer=null;}}
   const recent=at=>at!==null&&now()-at>=0&&now()-at<=grace;
   const away=()=>hidden||blurred||pageAway||frozen;
   const reset=()=>{
-    revision++;episode=false;pending=false;pauseAt=null;boundaryAt=null;lastPlaying=false;
+    clearRetry();returnCount=0;returnAt=null;revision++;episode=false;pending=false;pauseAt=null;boundaryAt=null;lastPlaying=false;
     awayAttempted=false;returnAttempted=false;inFlight=null;result='idle';
   };
   function snapshot(){
@@ -17,11 +19,27 @@ export function createPlaybackRecovery({read, play, log=()=>{}, now=()=>Date.now
     hidden=!!s.hidden;
     return s;
   }
-  function recover(s,reason){
+  function retryLater(s){
+    if(closed||timer!==null||inFlight||!episode||!pending||!s.eligible||!s.paused||s.interrupted||interrupted||away()||returnCount>=maxReturn||returnAt===null||now()-returnAt+retryDelay>retryWindow)return;
+    const own=revision,activeKey=key;
+    timer=schedule(()=>{
+      timer=null;
+      if(closed||own!==revision||activeKey!==key)return;
+      const current=snapshot();
+      if(current.key!==activeKey||!current.eligible){reset();return;}
+      if(current.interrupted||interrupted||away()||!current.paused||!pending||now()-returnAt>retryWindow)return;
+      recover(current,'前台延迟重试',true);
+    },retryDelay);
+  }
+  function recover(s,reason,delayed=false){
     if(closed||!episode||!pending||!s.eligible||!s.paused||s.interrupted||interrupted||frozen||inFlight)return;
     const onReturn=!away();
-    if(onReturn?returnAttempted:awayAttempted)return;
-    if(onReturn) returnAttempted=true;else awayAttempted=true;
+    if(onReturn){
+      if(returnAttempted&&!delayed){retryLater(s);return;}
+      if(returnCount>=maxReturn||delayed&&(returnAt===null||now()-returnAt>retryWindow))return;
+      if(!returnAttempted)returnAt=now();
+      returnAttempted=true;returnCount++;
+    }else{if(awayAttempted)return;awayAttempted=true;}
     const own=revision,activeKey=key,job={};
     inFlight=job;attempts++;result='attempting';
     log('恢复尝试 '+(onReturn?'返回前台':'失焦/后台')+'：'+reason);
@@ -34,7 +52,7 @@ export function createPlaybackRecovery({read, play, log=()=>{}, now=()=>Date.now
       const current=read();
       if(current.key!==activeKey||!current.eligible)return;
       result=current.paused?'still-paused':'play-request-accepted';
-      if(!current.paused)pending=false;
+      if(!current.paused){pending=false;clearRetry();}
       log('恢复结果：'+result);
     },error=>{
       if(closed||own!==revision||activeKey!==key||inFlight!==job)return;
@@ -74,12 +92,13 @@ export function createPlaybackRecovery({read, play, log=()=>{}, now=()=>Date.now
     const returning=(wasAway&&!isAway)||(wasInterrupted&&!interrupted);
     const lifecycle=departing||returning||['focus','pageshow','resume','visibility','session'].includes(event);
     if(!s.eligible){reset();return;}
-    if(event==='playing'&&!s.paused){pending=false;pauseAt=null;result='playing';return;}
+    if(event==='playing'&&!s.paused){clearRetry();pending=false;pauseAt=null;result='playing';return;}
     if(departing){
+      clearRetry();
       // Never infer intent from an old, unclassified foreground pause.
       if(!s.paused||priorPlaying||recent(pauseAt)||episode&&pending){
         // A genuinely new departure gets a new bounded attempt budget.
-        if(!episode||!pending){awayAttempted=false;returnAttempted=false;}
+        if(!episode||!pending){awayAttempted=false;returnAttempted=false;returnCount=0;returnAt=null;}
         episode=true;boundaryAt=now();
         if(s.paused)pending=true;
       }
@@ -107,6 +126,6 @@ export function createPlaybackRecovery({read, play, log=()=>{}, now=()=>Date.now
     notify,
     cancel:reset,
     destroy(){closed=true;reset();},
-    status:()=>({episode,pending,away:away(),interrupted,awayAttempted,returnAttempted,attempts,result,inFlight:!!inFlight}),
+    status:()=>({episode,pending,away:away(),interrupted,awayAttempted,returnAttempted,attempts,returnCount,maxReturn,retryScheduled:timer!==null,result,inFlight:!!inFlight}),
   };
 }

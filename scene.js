@@ -1,4 +1,4 @@
-import { visibleStory } from './legacy-content.js?v=4.8.6';
+import { visibleStory } from './legacy-content.js?v=4.8.7';
 import { lastItem } from './compat.js';
 // Keep only visible prose; truncated machine blocks cannot become scene cues.
 const clean = (value,isUser) => (isUser?String(value??''):visibleStory(value)).trim();
