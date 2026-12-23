@@ -1,6 +1,6 @@
 import { hasOwn } from './compat.js';
 import { parseMemorySource } from './canon.js';
-import { createLedgerProjection, createTableCache, projectLedger } from './weave.js?v=4.8.7';
+import { createLedgerProjection, createTableCache, projectLedger } from './weave.js?v=4.8.8';
 
 const EMPTY = Object.freeze({});
 const STABILITY_MS = 8000;

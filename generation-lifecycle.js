@@ -1,5 +1,5 @@
 import { cleanGenerationHistory } from './context-clean.js';
-import { createPresetGate } from './preset.js?v=4.8.7';
+import { createPresetGate } from './preset.js?v=4.8.8';
 
 export function createGenerationLifecycle({ context, scope, flags, ready, memory, disableMemory, report, refresh }) {
   const gate = createPresetGate();

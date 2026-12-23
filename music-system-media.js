@@ -1,6 +1,24 @@
 // The classic mobile path follows the original 2.7.5 implementation:
 // one persistent, directly playing audio element and its own document's MediaSession.
 // No artwork fetch/bitmap/data-URL conversion and no simulated playback state.
+export const mobileMediaModes=Object.freeze([
+  ['classic','A · 经典单元素'],
+  ['playback','B · Playback 单元素'],
+  ['legacy275','C · 2.7.5 历史模式'],
+  ['legacy275-playback','D · 2.7.5 + Playback（实验）'],
+]);
+export function mediaProfile(mode,apple=false){
+  const id=mobileMediaModes.some(([key])=>key===mode)?mode:(apple?'playback':'classic');
+  return {id,legacy:id.startsWith('legacy275'),playback:id==='playback'||id==='legacy275-playback'};
+}
+export function applyLegacyLayout(document,graph,legacy){
+  // Historic 2.7.5 mounted an empty second element (never plays on mobile).
+  // Reproduce DOM topology only; do not add a second source or silent audio.
+  if(legacy){
+    graph.preload='metadata';graph.style.cssText='display:none';graph.removeAttribute('webkit-playsinline');graph.removeAttribute('aria-hidden');
+    if(!graph.isConnected)document.body.append(graph);
+  }else if(graph.isConnected)graph.remove();
+}
 export function createMediaElement(document,{classic=false,attach=true}={}){
   const audio=document.createElement('audio');
   audio.preload=classic?'metadata':'auto';
@@ -46,7 +64,7 @@ export function createClassicMediaSession(audio){
     }
     key='';metadata=null;lastState='';actionsBound=false;actionCount=0;diagnostic='未持有媒体会话';
   }
-  function sync(track,cover,{prepare=false,loading=false,rebind=false}={}){
+  function sync(track,cover,{prepare=false,loading=false,rebind=false,legacy=false}={}){
     if(!session||!Metadata){diagnostic='同文档 MediaSession / MediaMetadata 不可用';return}
     if(!track||!audio.getAttribute('src')){
       // Candidate lookup can temporarily remove a source between consecutive tracks.
@@ -54,7 +72,8 @@ export function createClassicMediaSession(audio){
       return;
     }
     const nextKey=JSON.stringify([track.title,track.artist,cover]);
-    if(nextKey!==key||!session.metadata||(prepare||rebind&&!audio.paused)&&session.metadata!==metadata){
+    if(legacy&&(prepare||audio.paused&&loading))return;
+    if(nextKey!==key||!legacy&&(!session.metadata||(prepare||rebind&&!audio.paused)&&session.metadata!==metadata)){
       try{
         const base={title:String(track.title||'声屿'),artist:String(track.artist||''),album:'声屿'};
         try{metadata=new Metadata({...base,artwork:cover?[{src:cover}]:[]});session.metadata=metadata;diagnostic=cover?'原始远程封面已提交':'无封面，标题已提交'}
@@ -66,7 +85,7 @@ export function createClassicMediaSession(audio){
     }
     // Do not seize another media app's session on an idle lifecycle notification.
     if(!metadata||session.metadata!==metadata)return;
-    if(rebind||prepare)actionsBound=false;
+    if(!legacy&&(rebind||prepare))actionsBound=false;
     bind();
     // Register metadata and controls before play(), but don't report fake "playing"
     // or set "paused" while an actual start request is pending.
@@ -81,5 +100,5 @@ export function createClassicMediaSession(audio){
 
 // A paused source remains a legitimate system-media target in mobile playback mode.
 export function releaseSessionOnPause({mobile,mode,hasSource}){
-  return !mobile||mode!=='playback'||!hasSource;
+  return !mobile||!mediaProfile(mode).playback||!hasSource;
 }

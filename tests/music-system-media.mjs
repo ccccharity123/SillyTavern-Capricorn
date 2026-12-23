@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMediaElement,createClassicMediaSession,releaseSessionOnPause} from '../music-system-media.js';
+import {createMediaElement,createClassicMediaSession,releaseSessionOnPause,mediaProfile,applyLegacyLayout,mobileMediaModes} from '../music-system-media.js';
 function fixture(){
   const calls=[], handlers=new Map(), elements=[];
   const session={metadata:null,playbackState:'none',setActionHandler(a,h){handlers.set(a,h);calls.push(['action',a,h])},setPositionState(v){calls.push(['position',v])}};
@@ -8,7 +8,7 @@ function fixture(){
   const document={defaultView:{navigator:{mediaSession:session},MediaMetadata:Metadata},body:{append(a){elements.push(a);a.isConnected=true}},createElement(){
     const attrs=new Map();
     return {ownerDocument:document,style:{},isConnected:false,paused:true,duration:NaN,currentTime:0,playbackRate:1,
-      setAttribute(k,v){attrs.set(k,v)},getAttribute(k){return attrs.get(k)||null},removeAttribute(k){attrs.delete(k)}};
+      remove(){this.isConnected=false},setAttribute(k,v){attrs.set(k,v)},getAttribute(k){return attrs.get(k)||null},removeAttribute(k){attrs.delete(k)}};
   }};
   const audio=createMediaElement(document,{classic:true});
   const media=createClassicMediaSession(audio);
@@ -95,4 +95,26 @@ test('mobile playback mode retains session on pause with actual source, releases
   assert.equal(releaseSessionOnPause({mobile:true,mode:'playback',hasSource:false}),true);
   assert.equal(releaseSessionOnPause({mobile:true,mode:'classic',hasSource:true}),true);
   assert.equal(releaseSessionOnPause({mobile:false,mode:'playback',hasSource:true}),true);
+});
+
+test('four distinct mobile profiles preserve explicit previous settings and default to playback on Apple',()=>{
+ assert.equal(mobileMediaModes.length,4);
+ assert.deepEqual(mobileMediaModes.map(([id])=>mediaProfile(id)),[
+  {id:'classic',legacy:false,playback:false},{id:'playback',legacy:false,playback:true},
+  {id:'legacy275',legacy:true,playback:false},{id:'legacy275-playback',legacy:true,playback:true}]);
+ assert.equal(mediaProfile(undefined,true).id,'playback');
+ assert.equal(mediaProfile('classic',true).id,'classic');
+ assert.equal(releaseSessionOnPause({mobile:true,mode:'legacy275-playback',hasSource:true}),false);
+});
+test('legacy layout mounts only an empty second element, and safely removes it on return',()=>{
+ const {document}=fixture();const graph=createMediaElement(document,{attach:false});
+ applyLegacyLayout(document,graph,true);assert.equal(graph.isConnected,true);assert.equal(graph.preload,'metadata');assert.equal(graph.getAttribute('src'),null);
+ applyLegacyLayout(document,graph,false);assert.equal(graph.isConnected,false);assert.equal(graph.getAttribute('src'),null);
+});
+test('legacy media only registers after real play and does not rebind on unchanged metadata loss',()=>{
+ const {media,session,audio,track,cover,calls}=setup();
+ media.sync(track,cover,{legacy:true,prepare:true,loading:true});assert.equal(session.metadata,null);
+ audio.paused=false;media.sync(track,cover,{legacy:true,loading:true});assert.equal(session.playbackState,'playing');
+ const n=calls.filter(c=>c[0]==='action').length;session.metadata=null;
+ media.sync(track,cover,{legacy:true,rebind:true});assert.equal(session.metadata,null);assert.equal(calls.filter(c=>c[0]==='action').length,n);
 });

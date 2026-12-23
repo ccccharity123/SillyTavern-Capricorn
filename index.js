@@ -2,9 +2,9 @@ import {createMemoryCheckpointStore,createIndexedCheckpointAdapter,checkpointAut
 import {createMemoryRestoreJournal} from './memory-restore-journal.js?v=4.8.0-rc.14';
 import { indexStoryTracks, groupStoryTracks } from './story-soundtrack.js';
 import { createScheduler, maintenancePriority } from './scheduler.js';
-import { mountPresetControls } from './preset.js?v=4.8.7';
+import { mountPresetControls } from './preset.js?v=4.8.8';
 import { mountGlobalRegexControl } from './regex-global.js';
-import { createGenerationLifecycle } from './generation-lifecycle.js?v=4.8.7';
+import { createGenerationLifecycle } from './generation-lifecycle.js?v=4.8.8';
 import { getChatIdentity, getHostContext, getRoleIdentity } from './host-context.js?v=4.8.0-rc.10';
 import {
   createBackup, parseBackup, readStoredMemory, readStoredMusic, restoreAppearanceBackup,
@@ -13,14 +13,14 @@ import {
 } from './backup.js?v=4.8.0-rc.14';
 import { clearIndex } from './index-store.js';
 import { clearLexicalCache } from './lexical-store.js';
-import {fuzzy} from './traces.js?v=4.8.7';
+import {fuzzy} from './traces.js?v=4.8.8';
 import { createRecall } from './recall.js';
 import { icon } from './icons.js';
 import { mountAppearance } from './appearance.js';
 import { mountCloud } from './cloud.js';
 import { mountNetease } from './netease.js';
-import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.7';
-import { startMusic } from './music.js?v=4.8.7';
+import { detachDisabledMemory, startMemory } from './memory.js?v=4.8.8';
+import { startMusic } from './music.js?v=4.8.8';
 import { mountMobile, readFloatSettings } from './mobile.js';
 import { mountLauncher } from './ui-launcher.js';
 import { mountSelects, nativeSelectsEnabled, refreshSelect, setNativeSelects } from './ui-select.js';
@@ -886,15 +886,15 @@ if (music) {
   backgroundInput.addEventListener('change', () => music.setBackgroundPriority?.(backgroundInput.checked));
   if(music.mobileSystemMedia?.()){
     const row=D.createElement('label');row.className='cap-ios-row';
-    const title=D.createElement('span');title.textContent='系统媒体兼容模式';
+    const title=D.createElement('span');title.textContent='历史播放方式测试';
     const select=D.createElement('select');
-    for(const [value,label] of [['classic','经典（旧版）'],['playback','AudioSession playback（iOS推荐）']]){
+    for(const [value,label] of music.mobileMediaModes()){
       const option=D.createElement('option');option.value=value;option.textContent=label;select.append(option);
     }
     select.value=music.mobileSessionMode();select.onchange=()=>music.setMobileSessionMode(select.value);
     row.append(title,select);musicPrefs.append(row);
   }
-  musicFootnote.textContent = '移动端使用原生媒体元素，iOS 推荐 playback 模式，经典模式保留旧版音频会话。iOS 使用系统音量键。系统后台能力仍由宿主决定。主动暂停不会自动恢复。';
+  musicFootnote.textContent = 'A/B 为现有单元素；C 复刻 2.7.5 的原生元素布局、媒体注册和前后台处理；D 为 C + Playback 实验。切换后需重新点击播放（保留原进度）。iOS 使用系统音量键，后台能力由宿主决定。';
 } else {
   musicFootnote.textContent = '声屿已停用；重新开启将刷新页面并恢复原有歌单与设置。';
 }
@@ -906,7 +906,7 @@ const updateHealth=()=>{
   const moduleInfo = [memory?.diagnostics?.(), music?.diagnostics?.()].flatMap(info =>
     typeof info === 'string' ? [info] : Object.entries(info || {}).map(([k,v])=>`${k}：${v}`));
   health.querySelector('pre').textContent=[
-    '摩羯座 4.8.7',
+    '摩羯座 4.8.8',
     '角色识别：'+(roleIdentity()?.source || '等待角色卡加载或同名卡消歧'),
     '聊天标识：'+(scope()?'已就绪':'未就绪'),
     `拾忆：${memory&&flags.memory?'已启动':'已暂停 / 未启动'}`,
@@ -926,7 +926,7 @@ health.append(copyHealth);
 copyHealth.onclick = async () => {
   // Allowlist only capabilities and status flags. Never copy raw diagnostic text.
   const report = [
-    '摩羯座 4.8.7',
+    '摩羯座 4.8.8',
     '拾忆启动 '+Boolean(memory && flags.memory),
     '声屿启动 '+Boolean(music),
     '角色识别 '+(roleIdentity()?.source || '未就绪'),
