@@ -1,52 +1,53 @@
-import {mountMemoryVisuals} from './memory-visuals.js?v=4.8.10';
+import {mountMemoryVisuals} from './memory-visuals.js?v=4.8.11';
 import {retainEcho,recallTurnKey} from './memory-lifecycle.js?v=4.8.0-rc.22';
-import {plotStageEvidenceActive} from './plot-stage.js?v=4.8.10';
-import {worldEvidenceActive} from './world-state.js?v=4.8.10';
-import {agendaEvidenceActive} from './agenda-recall.js?v=4.8.10';
-import {locateHistory} from './history-recall.js?v=4.8.10';
+import {plotStageEvidenceActive} from './plot-stage.js?v=4.8.11';
+import {worldEvidenceActive} from './world-state.js?v=4.8.11';
+import {agendaEvidenceActive} from './agenda-recall.js?v=4.8.11';
+import {locateHistory} from './history-recall.js?v=4.8.11';
 import {inspectMemoryHealth,checkpointHealth,storageHealth} from './memory-health.js?v=4.8.0-rc.16';
 import {createCheckpointThrottle} from './memory-checkpoints.js?v=4.8.0-rc.15';
 import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
 import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.20';
 import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.22';
-import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.10';
+import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.11';
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.21';
 import {chapterGroups} from './layers.js?v=4.8.0-rc.13';
-import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js?v=4.8.10';
+import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js?v=4.8.11';
 import { sameSources, createScanRetry, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
 import {createReviewCheckpoint,recoverReviewCheckpoints} from './review-checkpoint.js?v=4.8.0-rc.12';
 import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
-import { extractSummary, summaryTitle } from './legacy-content.js?v=4.8.10';
+import { extractSummary, summaryTitle } from './legacy-content.js?v=4.8.11';
 import { hasOwn } from './compat.js';
 import { icon } from './icons.js';
 import { uiAlert, uiConfirm, uiPrompt, uiToast } from './ui-dialog.js';
 import { mountSelects } from './ui-select.js';
 import {boundedRecall,RecallTimeout} from './recall-deadline.js?v=4.8.0-rc.23';
-import {createVectorHealth} from './vector-health.js?v=4.8.10';
-import {createVectorCredentials,credentialScope} from './vector-credentials.js?v=4.8.10';
-import {diagnoseVector} from './vector-diagnostic.js?v=4.8.10';
+import {createVectorHealth} from './vector-health.js?v=4.8.11';
+import {createVectorCredentials,credentialScope} from './vector-credentials.js?v=4.8.11';
+import {diagnoseVector} from './vector-diagnostic.js?v=4.8.11';
+import {memoryOverview} from './memory-settings-view.js?v=4.8.11';
 import {createVectorLane} from './vector-lane.js';
-import {createMigration,embedBatch,vectorScope} from './migration.js?v=4.8.10';
+import {createMigration,embedBatch,vectorScope} from './migration.js?v=4.8.11';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js?v=4.8.0-rc.13';
-import {createMemoryData} from './memory-data.js?v=4.8.10';
+import {createMemoryData} from './memory-data.js?v=4.8.11';
 import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.16';
 import {appendMemoryProvenance} from './memory-provenance.js';
-import {sceneQuery} from './scene.js?v=4.8.10';
-import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.10';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.10';
+import {sceneQuery} from './scene.js?v=4.8.11';
+import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.11';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.11';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.10';
-import {createRetrieval} from './retrieval-client.js?v=4.8.10';
-import {unified} from './unified.js?v=4.8.10';
-import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.10';
-import {table,traces,fuzzy} from './traces.js?v=4.8.10';
-import { createDossier } from './dossier.js?v=4.8.10';
+import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.11';
+import {createRetrieval} from './retrieval-client.js?v=4.8.11';
+import {unified} from './unified.js?v=4.8.11';
+import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.11';
+import {table,traces,fuzzy} from './traces.js?v=4.8.11';
+import { createDossier } from './dossier.js?v=4.8.11';
 import { memoryBackupSnapshot, restoreMemoryBackup, undoMemoryRestore } from './backup.js?v=4.8.0-rc.14';
 import {createMemoryRestoreJournal,suppressUndoneProjection} from './memory-restore-journal.js?v=4.8.0-rc.14';
-import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.10';
+import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.11';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
 const missingWorldbook = error => /未能找到世界书|找不到世界书|世界书不存在|worldbook[^\\n]{0,80}(?:not found|does not exist)|(?:not found|does not exist)[^\\n]{0,80}worldbook/i.test(String(error?.message ?? error));
@@ -1573,7 +1574,7 @@ export async function startMemory(shared) {
     urlInput.addEventListener('change',syncCredential);
     fill.addEventListener('click',syncCredential);
     const vs=hostDocument.createElement('p');vs.textContent=vectorHealth.info({...config(),vectorKey:credentials.get(config().vectorUrl).key})+"；"+migration.info()+"；向量通道："+(vectorLane.busy()?"忙碌":"空闲")+"；"+vector.info()+"；"+retrieval.info();w.append(vs);$('#auto-hide',el).checked=cfg.autoHide;$('#weave-engine',el).value=cfg.engine;$('#weave-adaptive',el).checked=cfg.adaptive;const inspect=hostDocument.createElement('details');const caption=hostDocument.createElement('summary');caption.textContent='查看最近一次准备注入的记忆与召回原因';const pre=hostDocument.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent='召回阶段：'+(resultForChat?.recallStage||'—')+'；证据等级：'+({strong:'较强',limited:'有限',weak:'较弱',none:'无'}[resultForChat?.recallConfidence]||'—')+'\n'+(resultForChat?.details||[]).map(x=>x.id+'：'+x.reason+(x.group?' ['+x.group+']':'')+(x.importance?' · '+({high:'重点',significant:'结构化线索',normal:'常规',low:'简略'}[x.importance]||x.importance):'')+(x.priorityReasons?.length?'（'+x.priorityReasons.join('、')+'）':'')+(x.compressed?' · 分级摘录':'')).join('\n')+'\n\n'+(resultForChat?.content||(recentResult?'认知、状态、剧情阶段或来源已变化，请重新生成后查看':'暂无'));inspect.append(caption,pre);w.append(inspect);$('#summary-mode',el).value=cfg.summaryMode==='unified'?(cfg.vectorEnabled?'enhanced':'local'):cfg.summaryMode;$('#weave-mode',el).value=cfg.weaveMode;$('#weave-budget',el).value=cfg.weaveBudget;const kindsWrap=hostDocument.createElement('div');kindsWrap.className='shiyi-kind-section';const kindsTitle=hostDocument.createElement('div');kindsTitle.className='shiyi-kind-title';kindsTitle.textContent='档案召回类别';const kindsGrid=hostDocument.createElement('div');kindsGrid.className='shiyi-kind-grid';for(const k of kinds){const label=hostDocument.createElement('label');label.className='shiyi-kind-chip';const c=hostDocument.createElement('input');c.type='checkbox';c.value=k;c.checked=cfg.weaveKinds.includes(k);c.dataset.weaveKind='1';const span=hostDocument.createElement('span');span.textContent=k;label.append(c,span);kindsGrid.append(label);}kindsWrap.append(kindsTitle,kindsGrid);w.append(kindsWrap);
-    const modeSelect=$('#summary-mode',el);const modeLabel=modeSelect.closest('label');w.prepend(modeLabel);const modeHint=hostDocument.createElement('p');modeLabel.after(modeHint);const adviceLabel=hostDocument.createElement("label"),advice=hostDocument.createElement("input");advice.type="checkbox";advice.checked=cfg.modeAdvice;adviceLabel.append(advice," 智能模式切换建议");modeHint.after(adviceLabel);const advancedIds=['weave-engine','weave-adaptive','auto-hide','memory-layers'];const updateMode=()=>{const simple=modeSelect.value==='legacy',local=modeSelect.value==='local';for(const id of advancedIds)$('#'+id,el).closest('label').hidden=simple;ve.hidden=simple||local;guide.hidden=simple||local;vs.hidden=simple||local;modeHint.textContent=modeSelect.value==='auto'?'自动：小规模古法，超预算后本地超长；向量可选。':simple?'古法总结：完整世界书 + 档案检索，不调用向量服务。':local?'本地超长：使用已有摘要和本地索引。':'增强超长：配置并启用向量服务后增强召回。';};modeSelect.addEventListener('change',updateMode);updateMode();
+    const modeSelect=$('#summary-mode',el);const modeLabel=modeSelect.closest('label');w.prepend(modeLabel);const modeHint=hostDocument.createElement('p');modeLabel.after(modeHint);const adviceLabel=hostDocument.createElement("label"),advice=hostDocument.createElement("input");advice.type="checkbox";advice.checked=cfg.modeAdvice;adviceLabel.append(advice," 智能模式切换建议");modeHint.after(adviceLabel);const advancedIds=['weave-engine','weave-adaptive','auto-hide','memory-layers'];const updateMode=()=>{const simple=modeSelect.value==='legacy',local=modeSelect.value==='local';for(const id of advancedIds)$('#'+id,el).closest('label').hidden=simple;ve.hidden=simple||local;guide.hidden=simple||local;modeHint.textContent=modeSelect.value==='auto'?'自动：小规模古法，超预算后本地超长；向量可选。':simple?'古法总结：完整世界书 + 档案检索，不调用向量服务。':local?'本地超长：使用已有摘要和本地索引。':'增强超长：配置并启用向量服务后增强召回。';};modeSelect.addEventListener('change',updateMode);updateMode();
     if (resultForChat?.knowledgeEvidence?.length) {
       appendMemoryProvenance(hostDocument, inspect, () => {
         if (identity() !== settingsChat || state.weaveResult !== resultForChat || !knowledgeStillActive(resultForChat)) return;
@@ -1722,7 +1723,55 @@ export async function startMemory(shared) {
     probe.onclick=()=>void runProbe('embedding');
     modelsProbe.onclick=()=>void runProbe('models');
     ve.append(probe,modelsProbe,probeResult,copyDiagnostic,estimate,pause,resume,usage);
-    const progressTimer=setInterval(()=>{if(vs.isConnected&&!hostDocument.hidden)vs.textContent=vectorHealth.info({...config(),vectorKey:credentials.get(config().vectorUrl).key})+"；"+migration.info()+"；向量通道："+(vectorLane.busy()?"忙碌":"空闲")+"；"+vector.info()+"；"+retrieval.info();},1000);
+    // Reorganize the existing controls, retaining their IDs, values and handlers.
+    el.classList.add('shiyi-settings-simple');
+    const D=hostDocument;
+    const section=(title,description,open=false)=>{
+      const node=D.createElement('details');node.className='shiyi-settings-section';node.open=open;
+      const heading=D.createElement('summary');heading.textContent=title;
+      const content=D.createElement('div');content.className='shiyi-settings-section-body';
+      if(description){const p=D.createElement('p');p.className='shiyi-muted';p.textContent=description;content.append(p);}
+      node.append(heading,content);return {node,content};
+    };
+    const card=D.createElement('section');card.className='shiyi-overview-card';
+    const headline=D.createElement('strong'),detail=D.createElement('p'),bar=D.createElement('progress');
+    bar.setAttribute('aria-label','历史向量补全进度');
+    const actions=D.createElement('div');actions.className='shiyi-overview-actions';actions.append(pause,resume);
+    card.append(headline,detail,bar,actions);
+    const basic=section('记忆方式','选择拾忆如何保存和召回剧情。其他选项通常无需调整。',true);
+    basic.content.append(modeLabel,modeHint);
+    const vectorSettings=section('向量记忆服务','可选增强功能。启用后相关剧情将发送至指定服务，可能产生费用。',cfg.vectorEnabled&&(!cfg.vectorUrl||!cfg.vectorModel||!initialCredential.key));
+    const conn=section('接口、模型与密钥','只有初次配置或更换服务时需要修改。',!cfg.vectorUrl||!cfg.vectorModel||!initialCredential.key);
+    const faults=section('连接诊断与用量','连接失败或需要排查时使用；测试不发送原剧情。');
+    const historySettings=section('进阶记忆设置','已按默认策略运行；需要精细调整时再展开。');
+    const tags=section('摘要标签与剧情时间','与预设绑定的标签和日期选项，通常保持原值。');
+    const recall=section('最近一次记忆召回','查看模型准备使用哪些历史材料。');
+    const raw=section('运行技术详情','仅用于排查，不需要每天查看。');
+    const labels=(ids)=>ids.map(id=>$('#'+id,el).closest('label'));
+    tags.content.append(...labels(['shiyi-start','shiyi-end','shiyi-year']),el.querySelector(':scope > p'));
+    conn.content.append(...labels(['vector-url','vector-model','vector-key','vector-remember']),credentialNote,guide,probe);
+    faults.content.append(modelsProbe,probeResult,copyDiagnostic,estimate,usage);
+    probe.addEventListener('click',()=>{faults.node.open=true;});
+    ve.append(conn.node,faults.node);
+    vectorSettings.content.append(ve);
+    // Keep archive policy and destructive old-message hiding in advanced settings.
+    historySettings.content.append(...labels(['weave-mode','weave-engine','weave-budget','weave-adaptive']),adviceLabel,auto,layer,viewpointLabel,kindsWrap,tags.node);
+    recall.content.append(...Array.from(w.children).filter(node=>node.tagName==='P'&&node!==vs),inspect);
+    raw.content.append(vs);
+    // Existing controls are all moved rather than cloned; preserve settings save semantics.
+    el.replaceChildren(card,basic.node,vectorSettings.node,historySettings.node,recall.node,raw.node);
+    const updateVisibility=()=>{vectorSettings.node.hidden=['legacy','local'].includes(modeSelect.value);};
+    modeSelect.addEventListener('change',updateVisibility);updateVisibility();
+    const updateOverview=()=>{
+      const saved=config(),health=vectorHealth.info({...saved,vectorKey:credentials.get(saved.vectorUrl).key});
+      const progress=migration.state(),model=memoryOverview(saved,progress,health,state.routeScope===settingsChat?state.routeProfile:null);
+      headline.textContent=model.title;detail.textContent='当前 · '+model.mode+' · '+model.detail;
+      bar.hidden=!model.showProgress;if(model.showProgress){bar.max=model.total;bar.value=model.done;}
+      pause.hidden=model.action!=='pause';resume.hidden=model.action!=='resume';actions.hidden=!model.action;
+      vs.textContent=health+'；'+migration.info()+'；向量通道：'+(vectorLane.busy()?'忙碌':'空闲')+'；'+vector.info()+'；'+retrieval.info();
+    };
+    updateOverview();
+    const progressTimer=setInterval(()=>{if(vs.isConnected&&!hostDocument.hidden)updateOverview();},1000);
     let result;try{result=await modal('拾忆 · 设置',el,[{label:'取消',value:false},{label:'保存',value:true,kind:'primary'}]);}finally{clearInterval(progressTimer);probeController?.abort();}
     if(!result)return;
     try{

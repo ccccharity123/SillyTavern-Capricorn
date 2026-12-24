@@ -5,7 +5,7 @@ import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 import {explicitMoment} from './event-phase.js?v=4.8.0-rc.20';
 import {causalSeeds} from './causal-recall.js?v=4.8.0-rc.21';
 import {castFocus} from './cast-network.js?v=4.8.0-rc.20';
-import {traceContributions,isRestricted} from './traces.js?v=4.8.10';
+import {traceContributions,isRestricted} from './traces.js?v=4.8.11';
 import {hasOwn} from './compat.js';
 
 export const plotStageTypes=['主线','支线','NPC目标','阶段目标'];

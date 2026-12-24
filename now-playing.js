@@ -1,4 +1,4 @@
-import { createTransportTap } from './music-gesture.js?v=4.8.10';
+import { createTransportTap } from './music-gesture.js?v=4.8.11';
 import {viewport,playerRect} from './viewport.js';
 import { icon } from './icons.js';
 import { popover } from './ui-popover.js';

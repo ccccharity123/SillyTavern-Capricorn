@@ -1,20 +1,30 @@
 import { icon } from './icons.js';
 import { popover } from './ui-popover.js';
-import { fuzzy } from './traces.js?v=4.8.10';
+import { fuzzy } from './traces.js?v=4.8.11';
 import { viewport } from './viewport.js';
 import { attachSegmentSlider, prefersReducedMotion } from './ui-motion.js';
 import { uiToast } from './ui-dialog.js';
 
 export const managementSections = [
-  { heading: '剧情采集与归档', entries: [['review', 'check'], ['scan', 'search'], ['import', 'folder-open'], ['archive', 'archive']] },
-  { heading: '剧情分析', entries: [['stages', 'note'], ['cast', 'user-list'], ['continuity', 'check']] },
-  { heading: '管理与配置', entries: [['manage', 'user-list'], ['recall', 'sparkle'], ['settings', 'settings']] },
+  { heading: '整理记忆', entries: [['review', 'check'], ['scan', 'search'], ['import', 'folder-open'], ['archive', 'archive']] },
+  { heading: '了解剧情', entries: [['stages', 'note'], ['cast', 'user-list'], ['continuity', 'check']] },
+  { heading: '管理与设置', entries: [['manage', 'user-list'], ['recall', 'sparkle'], ['settings', 'settings']] },
 ];
 
+export const memoryManagementCopy = {
+  review:['确认新记忆','检查拾忆刚收集的剧情，确认后收入档案。'],
+  import:['补录过去的剧情','扫描当前聊天中已有的摘要，补齐漏掉的记忆。'],
+  archive:['整理旧正文','预览并选择已归档的旧正文；需确认才隐藏。'],
+  cast:['查看人物关系','查看角色与 NPC 已记录的人际联系。'],
+  continuity:['核对剧情记忆','寻找前后矛盾、缺失或待确认的内容。'],
+  manage:['管理记忆档案','批量编辑、星标、删除或恢复记录。'],
+  recall:['剧情漫游','回顾已经发生的故事与关联背景。'],
+  settings:['记忆设置','查看自动记忆状态、记忆方式及向量服务。'],
+};
 const destinations = [
-  ['timeline', '便签', '搜索剧情便签', 'note'],
-  ['table', '表格', '搜索人物、事件或字段', 'table'],
-  ['dossier', '档案', '搜索人物、关系、伏笔、事件', 'user-list'],
+  ['timeline', '剧情便签', '搜索曾经发生的剧情', 'note'],
+  ['table', '剧情表格', '搜索人物、事件或字段', 'table'],
+  ['dossier', '人物档案', '搜索人物、关系、伏笔、事件', 'user-list'],
 ];
 
 function mountPosition(dock, button) {
@@ -137,7 +147,8 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
   const heading = make('header', 'cap-shiyi-header');
   original.prepend(heading);
   const primary = make('div', 'cap-shiyi-primary', heading);
-  const nav = make('nav', 'cap-memory-primary-nav', primary);
+  const mainTitle=make('strong','cap-shiyi-title',primary);mainTitle.textContent='拾忆';
+  const nav = make('nav', 'cap-memory-primary-nav', heading);
   nav.setAttribute('aria-label', '拾忆主要功能');
   const tabIcons = destinations.map(([id, text], index) => {
     const button = tabs[index];
@@ -161,18 +172,14 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
     isActive: el => el.getAttribute('aria-pressed') === 'true',
   });
   const actions = make('div', 'cap-shiyi-icon-actions', primary);
-  if (openRecall) {
-    const recallTopBtn = iconButton(make('button', 'cap-shiyi-recall-btn', actions), '回响 · 沉浸式剧情漫游', 'sparkle');
-    recallTopBtn.onclick = () => openRecall();
-  }
-  const style = iconButton(make('button', 'cap-note-style-btn', actions), '拾忆外观、字体与自定义 CSS', 'palette');
-  style.onclick = () => { if (openAppearance) openAppearance(); };
-  const more = iconButton(make('button', '', actions), '拾忆管理与设置', 'more');
+  const more = iconButton(make('button', 'cap-shiyi-text-action', actions), '拾忆管理与设置', 'more');
+  const moreText=make('span','',more);moreText.textContent='管理';
   more.setAttribute('aria-haspopup', 'menu');
   more.setAttribute('aria-expanded', 'false');
   const badge = make('span', 'cap-shiyi-dot', more);
   badge.hidden = true;
   actions.append(iconButton(collapse, '收起拾忆', 'right'));
+  collapse.classList.add('cap-shiyi-text-action');make('span','',collapse).textContent='收起';
 
   const searchBox = make('div', 'cap-shiyi-search', heading);
   const magnifier = make('span', 'cap-shiyi-search-icon', searchBox);
@@ -180,23 +187,18 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
   const search = make('input', '', searchBox);
   search.type = 'search';
   const starFilter = iconButton(make('button', 'cap-shiyi-star-filter', searchBox), '仅看星标便签', 'star');
+  starFilter.classList.add('cap-shiyi-text-action');
+  make('span','',starFilter).textContent='星标';
   starFilter.setAttribute('aria-pressed', 'false');
   starFilter.onclick = () => {
     starOnly = !starOnly;
     starFilter.setAttribute('aria-pressed', String(starOnly));
     starFilter.innerHTML = icon('star', 16, { weight: starOnly ? 'fill' : 'regular' });
+    make('span','',starFilter).textContent='星标';
     if (searchCurrent) searchCurrent(search.value);
   };
   const count = make('span', 'cap-shiyi-count', searchBox);
   count.hidden = true;
-  const refresh = iconButton(make('button', '', searchBox), '刷新当前内容', 'refresh');
-  refresh.onclick = () => {
-    refresh.classList.remove('is-spinning');
-    void refresh.offsetWidth;
-    refresh.classList.add('is-spinning');
-    void render();
-  };
-
   expand.replaceChildren();
   const tabBadge = make('span', 'cap-shiyi-dot', expand);
   tabBadge.hidden = true;
@@ -230,6 +232,8 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
     recall.onclick = openRecall;
   }
 
+  if(openAppearance){const nativeAppearance=make('button','',tools);nativeAppearance.type='button';nativeAppearance.textContent='外观设置';nativeAppearance.onclick=openAppearance;}
+  const nativeRefresh=make('button','',tools);nativeRefresh.type='button';nativeRefresh.textContent='刷新当前内容';nativeRefresh.onclick=()=>void render();
   function closeFallback() {
     tools.hidden = true;
     more.setAttribute('aria-expanded', 'false');
@@ -238,12 +242,13 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
     if (!tools.hidden) return closeFallback();
     const items = [];
     for (const sec of managementSections) {
-      const groupItems = sec.entries.map(([id, glyph]) => {
+      const groupItems = sec.entries.filter(([id])=>id!=='scan'&&id!=='stages').map(([id, glyph]) => {
         const button = find(id);
         if (!button) return null;
         const n = id === 'review' ? Number(memory.pending()) : 0;
         return {
-          label: button.textContent + (n ? ' · ' + n : ''),
+          label: (memoryManagementCopy[id]?.[0]||button.textContent) + (n ? ' · ' + n : ''),
+          description: memoryManagementCopy[id]?.[1],
           icon: glyph,
           disabled: button.disabled,
           action: () => { button.click(); updateBadges(); },
@@ -253,7 +258,10 @@ export function mountMemoryDock({memory, music, scope, openAppearance, closeAppe
         items.push({ heading: sec.heading }, ...groupItems);
       }
     }
-    if (!popover.open({anchor: more, items, role: 'menu', label: '拾忆管理与设置'})) {
+    items.push({heading:'界面与显示'},
+      ...(openAppearance?[{label:'外观设置',description:'主题、字体与自定义样式。',icon:'palette',action:openAppearance}]:[]),
+      {label:'刷新当前内容',description:'重新读取当前聊天的记忆。',icon:'refresh',action:()=>void render()});
+    if (!popover.open({anchor: more, items, role: 'menu', label: '拾忆管理与设置',className:'cap-shiyi-menu'})) {
       tools.hidden = false;
       more.setAttribute('aria-expanded', 'true');
       const button = tools.querySelector('button');

@@ -4040,3 +4040,25 @@ body:has(.shiyi-overlay, .cap-dialog-overlay) > .si-edge-handle {
   line-height: 1.5;
 }
 .shiyi-dialog .shiyi-vector-diagnostic:empty { display: none; }
+
+/* 4.8.11: memory-first navigation and settings disclosure, scoped to Shiyi. */
+#shiyi-dock .cap-shiyi-primary { margin-bottom: 4px; min-height: 42px; }
+#shiyi-dock .cap-shiyi-title { font-size: 17px; font-weight: 650; padding-inline: 5px; }
+#shiyi-dock .cap-memory-primary-nav { margin-bottom: 7px; }
+#shiyi-dock .cap-memory-primary-btn { min-height: 38px; font-size: 13px; }
+#shiyi-dock .cap-shiyi-text-action { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto; min-width: 48px; flex: 0 0 auto; min-height: 40px; padding: 0 7px; white-space: nowrap; font-size: 13px; }
+#shiyi-dock .cap-shiyi-text-action svg { width: 15px; height: 15px; }
+.cap-ui-portal .cap-shiyi-menu .cap-popover-item { padding-block: 8px; min-height: 52px; }
+.cap-ui-portal .cap-popover-description { display: block; color: var(--cap-ui-muted); white-space: normal; font-size: 11.5px; font-weight: 400; line-height: 1.4; margin-top: 3px; overflow-wrap: anywhere; }
+.shiyi-dialog .shiyi-settings-simple { display: grid; gap: 10px; }
+.shiyi-dialog .shiyi-overview-card { display: grid; gap: 7px; border-radius: 16px; padding: 14px; background: var(--note-card); border: 1px solid var(--note-line); }
+.shiyi-dialog .shiyi-overview-card > strong { font-size: 17px; font-weight: 650; }
+.shiyi-dialog .shiyi-overview-card > p { margin: 0; font-size: 13px; color: var(--note-muted); line-height: 1.5; }
+.shiyi-dialog .shiyi-overview-card progress { width: 100%; height: 8px; accent-color: var(--note-accent); }
+.shiyi-dialog .shiyi-overview-actions { display: flex; justify-content: flex-end; }
+.shiyi-dialog .shiyi-settings-section { border: 1px solid var(--note-line); border-radius: 14px; overflow: hidden; background: var(--note-bg); }
+.shiyi-dialog .shiyi-settings-section > summary { padding: 13px; font-size: 14px; font-weight: 650; cursor: pointer; }
+.shiyi-dialog .shiyi-settings-section-body { padding: 0 13px 12px; overflow-wrap: anywhere; min-width: 0; }
+.shiyi-dialog .shiyi-settings-section-body > .shiyi-muted { font-size: 12px; line-height: 1.55; margin: 0 0 9px; }
+.shiyi-dialog .shiyi-settings-section-body .shiyi-settings-section { margin-top: 8px; }
+.shiyi-dialog .shiyi-settings-simple [hidden] { display: none !important; }

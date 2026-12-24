@@ -1,5 +1,5 @@
 // Explicit local opt-in. Secrets never enter chat variables, backups or diagnostics.
-import { normalizeVectorKey, vectorEndpoint } from './migration.js?v=4.8.10';
+import { normalizeVectorKey, vectorEndpoint } from './migration.js?v=4.8.11';
 const prefix = 'capricorn-vector-credential-v2:';
 export function credentialScope(value) {
   try { return vectorEndpoint(value).href; } catch { return ''; }

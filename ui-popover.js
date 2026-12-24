@@ -228,7 +228,15 @@ function addItems(entry, items) {
     }
     const label = D.createElement('span');
     label.className = 'cap-popover-label';
-    label.textContent = item.label;
+    const title = D.createElement('span');
+    title.textContent = item.label;
+    label.appendChild(title);
+    if(item.description){
+      const description=D.createElement('small');
+      description.className='cap-popover-description';
+      description.textContent=item.description;
+      label.appendChild(description);
+    }
     row.appendChild(label);
     if (item.checked) {
       const check = D.createElement('span');

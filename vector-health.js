@@ -1,5 +1,5 @@
 // Session-only health, shared by foreground and migration. Never persist credentials.
-import { normalizeVectorKey } from './migration.js?v=4.8.10';
+import { normalizeVectorKey } from './migration.js?v=4.8.11';
 
 export function vectorFailure(error) {
   const code = Number(error?.status) || 0;

@@ -1,6 +1,6 @@
 // Diagnostic uses the same fetch and auth path as normal embeddings, with fixed public text.
-import {embedBatch,normalizeVectorKey,vectorEndpoint} from './migration.js?v=4.8.10';
-import {vectorFailure} from './vector-health.js?v=4.8.10';
+import {embedBatch,normalizeVectorKey,vectorEndpoint} from './migration.js?v=4.8.11';
+import {vectorFailure} from './vector-health.js?v=4.8.11';
 
 const testText='Capricorn connection test';
 function safeText(value,key){
@@ -44,7 +44,7 @@ export async function diagnoseVector(config,signal,kind='embedding'){
     const url=vectorEndpoint(config.vectorUrl);
     // Host and safe standard route alone are useful for distinguishing China/global.
     report.push('接口域名：'+safeText(url.hostname,key));
-    report.push('接口路径：'+(/\/v1\/embeddings\/?$/.test(url.pathname)?'/v1/embeddings':'自定义路径（不展示）'));
+    report.push('接口路径：'+(/\/v1\/embeddings\/?$/.test(url.pathname)?(kind==='models'?'/v1/models':'/v1/embeddings'):'自定义路径（不展示）'));
     report.push('模型：'+safeText(config.vectorModel,key));
     if(!key && /(^|\.)siliconflow\.(cn|com)$/i.test(url.hostname))throw Object.assign(Error(),{status:401});
     if(key&&/[^\x21-\x7e]/.test(key))throw TypeError('Invalid header');
