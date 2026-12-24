@@ -1,5 +1,5 @@
-import { cost, tokenize } from './hybrid.js?v=4.8.8';
-import { knowledgeFacets, knowledgeEvidence } from './weave.js?v=4.8.8';
+import { cost, tokenize } from './hybrid.js?v=4.8.9';
+import { knowledgeFacets, knowledgeEvidence } from './weave.js?v=4.8.9';
 
 export function viewpointName(value) {
   const name = typeof value === 'string' ? value.trim().normalize('NFKC') : '';

@@ -1,5 +1,5 @@
-import {legacySummaryTime} from './legacy-content.js?v=4.8.8';
-import {parseStoryDate,dateKey} from './story-calendar.js?v=4.8.8';
+import {legacySummaryTime} from './legacy-content.js?v=4.8.9';
+import {parseStoryDate,dateKey} from './story-calendar.js?v=4.8.9';
 
 // Explicit locators only, from the latest user message. Never infer a year
 // from the current device clock or from assistant-written scene context.

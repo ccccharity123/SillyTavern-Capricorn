@@ -1,7 +1,7 @@
 // Explicit phase labels only; never infer that an event happened from its
 // name, a date, relation, planned outcome, or the real clock.
 import {hasOwn} from './compat.js';
-import {parseStoryDate,dateKey} from './story-calendar.js?v=4.8.8';
+import {parseStoryDate,dateKey} from './story-calendar.js?v=4.8.9';
 const labels={
   planned:['计划','计划中','拟定','拟发生','尚未发生','未发生','待发生','预定','筹备中'],
   ongoing:['进行中','正在发生','已开始'],

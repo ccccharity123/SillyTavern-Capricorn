@@ -1,6 +1,6 @@
-import { authoritativePayloads } from './legacy-content.js?v=4.8.8';
-import { createMediaElement, createClassicMediaSession, releaseSessionOnPause, mediaProfile, applyLegacyLayout, mobileMediaModes } from './music-system-media.js?v=4.8.8';
-import { createPlaybackRecovery } from './music-lifecycle.js?v=4.8.8';
+import { authoritativePayloads } from './legacy-content.js?v=4.8.9';
+import { createMediaElement, createClassicMediaSession, releaseSessionOnPause, mediaProfile, applyLegacyLayout, mobileMediaModes } from './music-system-media.js?v=4.8.9';
+import { createPlaybackRecovery } from './music-lifecycle.js?v=4.8.9';
 import { createPlaybackCheckpoint } from './music-checkpoint.js';
 import { createBgmIndex } from './bgm-index.js';
 import { commitMusicBackup, undoMusicImport } from './backup.js?v=4.7.0-rc.2';
@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 import { closeLibraryMenus, libraryButton, libraryMenu } from './ui-library.js';
 import { lastItem } from './compat.js';
 /* 声屿 v0.8 | TavernHelper 全局脚本。仅本地歌单；不提供未授权网易云登录/音源。 */
-import { mountNowPlaying } from './now-playing.js?v=4.8.8';
+import { mountNowPlaying } from './now-playing.js?v=4.8.9';
 import { uiAlert, uiConfirm, uiPrompt, uiToast } from './ui-dialog.js';
 export async function startMusic(shared){
 'use strict';

@@ -3999,3 +3999,33 @@ body[data-cap-look="dark"] .cap-full-player.cap-player-layout[data-size] { --gla
 .cap-data-grid thead th {position:sticky;top:0;z-index:2;}
 .cap-data-grid thead th:first-child {left:0;z-index:3;}
 .cap-visual-scroll:has(.cap-data-grid) {max-height: min(65vh,620px);}
+
+/* 4.8.9: keep the three extension-owned launchers free of host button images.
+   Their decorative bevels are CSS-only; leave custom colors and glass intact. */
+#capricorn-hub > button.cap-island,
+#shiyi-dock.shiyi-collapsed > button.shiyi-orb,
+body > button.si-edge-handle {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  content: normal !important;
+  margin: 0;
+  text-indent: 0;
+}
+#capricorn-hub > button.cap-island::before,
+#capricorn-hub > button.cap-island::after,
+#shiyi-dock.shiyi-collapsed > button.shiyi-orb::before,
+#shiyi-dock.shiyi-collapsed > button.shiyi-orb::after,
+body > button.si-edge-handle::after { content: "" !important; }
+body > button.si-edge-handle::before { content: none !important; }
+#shiyi-dock:not(.shiyi-collapsed) > button.shiyi-orb { display: none !important; }
+/* Prevent a floating ear/edge handle from leaking over translucent settings or modal cards. */
+body:has(#capricorn-hub[data-panel-open="true"] > nav:not([hidden])) #shiyi-dock.shiyi-collapsed,
+body:has(#capricorn-hub[data-panel-open="true"] > nav:not([hidden])) > .si-edge-handle,
+body:has(.shiyi-overlay, .cap-dialog-overlay) #capricorn-hub > .cap-island,
+body:has(.shiyi-overlay, .cap-dialog-overlay) #shiyi-dock.shiyi-collapsed,
+body:has(.shiyi-overlay, .cap-dialog-overlay) > .si-edge-handle {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+.shiyi-dialog #vector-key { font-size: 16px; }

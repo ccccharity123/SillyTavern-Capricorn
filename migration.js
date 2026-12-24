@@ -34,9 +34,17 @@ export function embeddingRetryDelay(error, failures) {
   return Math.max(error?.retryAfterMs || 0, Math.min(900000, 60000 * 2 ** Math.min(failures - 1, 4)));
 }
 
+// Pasted keys may include the Bearer prefix or surrounding clipboard whitespace.
+export function normalizeVectorKey(value) {
+  return String(value || '').trim().replace(/^Bearer\s+/i, '').trim();
+}
+
 export async function embedBatch(texts, config, signal, onRequest) {
-  const url = new URL(config.vectorUrl);
+  const url = new URL(String(config.vectorUrl || '').trim());
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash) throw Error('无效向量接口');
+  // Accept the common OpenAI-compatible base address without guessing other routes.
+  if (/\/v1\/?$/.test(url.pathname)) url.pathname = url.pathname.replace(/\/$/, '') + '/embeddings';
+  const key = normalizeVectorKey(config.vectorKey);
   signal?.throwIfAborted();
   onRequest?.();
   const response = await fetch(url.href, {
@@ -44,9 +52,9 @@ export async function embedBatch(texts, config, signal, onRequest) {
     redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
-      ...(config.vectorKey ? { Authorization: `Bearer ${config.vectorKey}` } : {}),
+      ...(key ? { Authorization: `Bearer ${key}` } : {}),
     },
-    body: JSON.stringify({ model: config.vectorModel, input: texts }),
+    body: JSON.stringify({ model: String(config.vectorModel || '').trim(), input: texts }),
     signal,
   });
   if (!response.ok) {
@@ -199,7 +207,7 @@ export function createMigration(store, embed, clock = () => Date.now(), lane = n
     } catch (error) {
       if (active === ticket && allowed()) {
         retryAt = clock() + embeddingRetryDelay(error, ++failures);
-        status = '构建失败，等待重试';
+        status = [400,401,402,403,404,422].includes(Number(error?.status)) ? '构建暂停，请修正向量设置' : '构建失败，等待重试';
       }
     } finally {
       clearTimeout(timeout);

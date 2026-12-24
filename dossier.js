@@ -1,8 +1,8 @@
-import {isPlotStage,plotStageOverview} from './plot-stage.js?v=4.8.8';
-import {latestStoryClock,deadlineHint} from './story-calendar.js?v=4.8.8';
+import {isPlotStage,plotStageOverview} from './plot-stage.js?v=4.8.9';
+import {latestStoryClock,deadlineHint} from './story-calendar.js?v=4.8.9';
 import {indexDossierLinks} from './dossier-links.js?v=4.8.0-rc.20';
 import { hasOwn } from './compat.js';
-import {fuzzy} from './traces.js?v=4.8.8';
+import {fuzzy} from './traces.js?v=4.8.9';
 import {plotTypes,plotType,openAgenda,indexPlotLinks} from './plot-links.js?v=4.8.0-rc.21';
 import {threadStatus,threadStatusOptions} from './thread-status.js?v=4.8.0-rc.21';
 import { appendMemoryProvenance } from './memory-provenance.js';

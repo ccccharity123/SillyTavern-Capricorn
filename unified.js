@@ -1,4 +1,4 @@
-import {retrieve} from './weave.js?v=4.8.8';
+import {retrieve} from './weave.js?v=4.8.9';
 export const cost=s=>Math.ceil(new TextEncoder().encode(s).length/2);
 const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 function terms(s){const t=norm(s),out=new Set();for(let i=0;i<t.length-1;i++)out.add(t.slice(i,i+2));return out;}
