@@ -1,50 +1,52 @@
-import {mountMemoryVisuals} from './memory-visuals.js?v=4.8.9';
+import {mountMemoryVisuals} from './memory-visuals.js?v=4.8.10';
 import {retainEcho,recallTurnKey} from './memory-lifecycle.js?v=4.8.0-rc.22';
-import {plotStageEvidenceActive} from './plot-stage.js?v=4.8.9';
-import {worldEvidenceActive} from './world-state.js?v=4.8.9';
-import {agendaEvidenceActive} from './agenda-recall.js?v=4.8.9';
-import {locateHistory} from './history-recall.js?v=4.8.9';
+import {plotStageEvidenceActive} from './plot-stage.js?v=4.8.10';
+import {worldEvidenceActive} from './world-state.js?v=4.8.10';
+import {agendaEvidenceActive} from './agenda-recall.js?v=4.8.10';
+import {locateHistory} from './history-recall.js?v=4.8.10';
 import {inspectMemoryHealth,checkpointHealth,storageHealth} from './memory-health.js?v=4.8.0-rc.16';
 import {createCheckpointThrottle} from './memory-checkpoints.js?v=4.8.0-rc.15';
 import {createCorpusRevision} from './corpus-revision.js?v=4.8.0-rc.13';
 import {buildCastNetwork,castFocus,castLine} from './cast-network.js?v=4.8.0-rc.20';
 import {createImportanceIndex,summaryImportance,priorityModes} from './memory-priority.js?v=4.8.0-rc.22';
-import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.9';
+import {reviewContinuity,updateConflictReview} from './continuity.js?v=4.8.10';
 import {causalGraph,causalEvidenceActive} from './causal-recall.js?v=4.8.0-rc.21';
 import {chapterGroups} from './layers.js?v=4.8.0-rc.13';
-import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js?v=4.8.9';
+import {storyTimeLabel,timelineOrder,parseStoryDate} from './story-calendar.js?v=4.8.10';
 import { sameSources, createScanRetry, planSummaryImport, recoverReview } from './memory-integrity.js?v=4.8.0-rc.11';
 import {createReviewCheckpoint,recoverReviewCheckpoints} from './review-checkpoint.js?v=4.8.0-rc.12';
 import { trashBatch, availableBatches, recoverBatch } from './archive-batches.js';
-import { extractSummary, summaryTitle } from './legacy-content.js?v=4.8.9';
+import { extractSummary, summaryTitle } from './legacy-content.js?v=4.8.10';
 import { hasOwn } from './compat.js';
 import { icon } from './icons.js';
 import { uiAlert, uiConfirm, uiPrompt, uiToast } from './ui-dialog.js';
 import { mountSelects } from './ui-select.js';
 import {boundedRecall,RecallTimeout} from './recall-deadline.js?v=4.8.0-rc.23';
-import {createVectorHealth,vectorFailure} from './vector-health.js?v=4.8.9';
+import {createVectorHealth} from './vector-health.js?v=4.8.10';
+import {createVectorCredentials,credentialScope} from './vector-credentials.js?v=4.8.10';
+import {diagnoseVector} from './vector-diagnostic.js?v=4.8.10';
 import {createVectorLane} from './vector-lane.js';
-import {createMigration,embedBatch,vectorScope,normalizeVectorKey} from './migration.js?v=4.8.9';
+import {createMigration,embedBatch,vectorScope} from './migration.js?v=4.8.10';
 import {createVectorStore} from './vector-store.js';
 import {routeMemoryFromStats} from './memory-route.js?v=4.8.0-rc.13';
-import {createMemoryData} from './memory-data.js?v=4.8.9';
+import {createMemoryData} from './memory-data.js?v=4.8.10';
 import {createMessageCatalog} from './message-catalog.js?v=4.8.0-rc.16';
 import {appendMemoryProvenance} from './memory-provenance.js';
-import {sceneQuery} from './scene.js?v=4.8.9';
-import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.9';
-import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.9';
+import {sceneQuery} from './scene.js?v=4.8.10';
+import {searchMemory, searchMemoryTop} from './recall-search.js?v=4.8.10';
+import {createDocumentCorpus, shardThreshold} from './memory-documents.js?v=4.8.10';
 import {maintenancePriority} from './scheduler.js';
 import {createLexicalStore} from './lexical-store.js';
 import {createVector} from './vector.js';
-import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.9';
-import {createRetrieval} from './retrieval-client.js?v=4.8.9';
-import {unified} from './unified.js?v=4.8.9';
-import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.9';
-import {table,traces,fuzzy} from './traces.js?v=4.8.9';
-import { createDossier } from './dossier.js?v=4.8.9';
+import {hybrid,planHybridBudget,buildDocs,cost,createSummaryDocCache,createEntityDocCache} from './hybrid.js?v=4.8.10';
+import {createRetrieval} from './retrieval-client.js?v=4.8.10';
+import {unified} from './unified.js?v=4.8.10';
+import {knowledgeEvidenceActive,retrieve,kinds} from './weave.js?v=4.8.10';
+import {table,traces,fuzzy} from './traces.js?v=4.8.10';
+import { createDossier } from './dossier.js?v=4.8.10';
 import { memoryBackupSnapshot, restoreMemoryBackup, undoMemoryRestore } from './backup.js?v=4.8.0-rc.14';
 import {createMemoryRestoreJournal,suppressUndoneProjection} from './memory-restore-journal.js?v=4.8.0-rc.14';
-import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.9';
+import { viewpointName, speakingCharacter, speakerIdentity, unambiguousViewpoint, recallViewpoint, recallPublicKnowledge } from './viewpoint.js?v=4.8.10';
 // A previously linked 拾忆 book can be removed outside the extension while its mount remains.
 // Only an explicit not-found result is safe to treat as a stale reference.
 const missingWorldbook = error => /未能找到世界书|找不到世界书|世界书不存在|worldbook[^\\n]{0,80}(?:not found|does not exist)|(?:not found|does not exist)[^\\n]{0,80}worldbook/i.test(String(error?.message ?? error));
@@ -148,7 +150,7 @@ export async function startMemory(shared) {
   hostWindow.addEventListener?.('pagehide',flushDraft);
 
   const api = helperApi(window,hostWindow);
-  const vectorLane=createVectorLane();const vectorStore=createVectorStore();const vectorHealth=createVectorHealth(embedBatch);const vector=createVector(vectorStore,vectorLane,()=>Date.now(),vectorHealth.request);const migration=createMigration(vectorStore,vectorHealth.request,()=>Date.now(),vectorLane);let migrationRevision=-1,migrationTexts=[],migrationTextSet=new Set(),migrationScope="";const lexicalStore=createLexicalStore();const retrieval=createRetrieval();
+  const credentials=createVectorCredentials(hostWindow);const vectorLane=createVectorLane();const vectorStore=createVectorStore();const vectorHealth=createVectorHealth(embedBatch);const vector=createVector(vectorStore,vectorLane,()=>Date.now(),vectorHealth.request);const migration=createMigration(vectorStore,vectorHealth.request,()=>Date.now(),vectorLane);let migrationRevision=-1,migrationTexts=[],migrationTextSet=new Set(),migrationScope="";const lexicalStore=createLexicalStore();const retrieval=createRetrieval();
   const settingsDefault={start:'<summary>',end:'</summary>',keep:5,storyYear:'',weaveMode:'smart',weaveBudget:3000,weaveKinds:kinds,summaryMode:'unified',engine:'hybrid',adaptive:false,autoHide:false,layers:true,vectorEnabled:false,vectorMigration:false,vectorUrl:'',vectorModel:'',modeAdvice:true};
   const vars=()=>api('getVariables',{type:'chat'})||{};
   const saveVars=patch=>api('replaceVariables',{...vars(),shiyi_v01:patch},{type:'chat'});
@@ -293,7 +295,7 @@ export async function startMemory(shared) {
       ...options, budget:Math.max(0,limit-roleCost-publicCost), adaptive:false,
       docs:candidates, scores, sceneHints:scene.hints, recallAnchor:recall.anchor, historyReferences:location.ids, historyLocation:location, primaryQuery:scene.primary, castQuery:scene.castQuery, lexicalStore,
       echo,echoEvidence,advance:!sameScope||state.echoTurn!==recallTurnKey(chat,visible),
-      vectorRank:cfg.vectorEnabled&&vectorHealth.ready({...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})?(ranked,query)=>vector.rank(ranked,query,{...cfg,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''},scope):null,
+      vectorRank:cfg.vectorEnabled&&vectorHealth.ready({...cfg,vectorKey:credentials.get(cfg.vectorUrl).key})?(ranked,query)=>vector.rank(ranked,query,{...cfg,vectorKey:credentials.get(cfg.vectorUrl).key},scope):null,
     });
     const knowledgeEvidence=[...publicKnowledge.evidence,...perspective.evidence];
     const content=[result.content,publicKnowledge.content,perspective.content].filter(Boolean).join('\n\n');
@@ -926,7 +928,7 @@ export async function startMemory(shared) {
     const mc=config();
     inputWarmSnapshot={id,messages,version:state.messageVersion?.(),revision:archiveRevision};
     warmLocal(id,messages,mc);
-    if(vectorHealth.ready({...mc,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})&&mc.vectorEnabled&&mc.vectorMigration&&mc.vectorUrl&&mc.vectorModel&&state.routeProfile==='enhanced'&&mc.engine==='hybrid'&&!hostDocument.hidden&&!generation){
+    if(vectorHealth.ready({...mc,vectorKey:credentials.get(mc.vectorUrl).key})&&mc.vectorEnabled&&mc.vectorMigration&&mc.vectorUrl&&mc.vectorModel&&state.routeProfile==='enhanced'&&mc.engine==='hybrid'&&!hostDocument.hidden&&!generation){
       const key=vectorScope(id,mc), stamp=JSON.stringify([archiveRevision,state.messageVersion?.()]);
       if(migrationScope!==key||migrationRevision!==stamp){
         migrationRevision=stamp;
@@ -941,7 +943,7 @@ export async function startMemory(shared) {
         const cancel=()=>migration.pause();
         vectorTask?.signal.addEventListener('abort',cancel,{once:true});
         try {
-          await migration.step(key,texts,{...mc,vectorKey:sessionStorage.getItem('capricorn-vector-key')||''},()=>{
+          await migration.step(key,texts,{...mc,vectorKey:credentials.get(mc.vectorUrl).key},()=>{
             if(vectorTask?.signal.aborted||generation||state.disposed||identity()!==id||hostDocument.hidden||state.routeProfile!=='enhanced'||
               migrationRevision!==stamp||stamp!==JSON.stringify([archiveRevision,state.messageVersion?.()]))return false;
             const current=config();
@@ -1552,7 +1554,25 @@ export async function startMemory(shared) {
     const resultForChat=knowledgeStillActive(recentResult)&&worldStillActive(recentResult)&&plotStillActive(recentResult)?recentResult:null;
     el.innerHTML='<label>摘要开始标签<input id="shiyi-start"></label><label>摘要结束标签<input id="shiyi-end"></label><label>剧情年份（可选，例：2026；用于补全摘要缺失的年份及星期）<input id="shiyi-year" inputmode="numeric" maxlength="4" placeholder="不确定请留空"></label><p class="shiyi-muted">第一版只支持起止标签。默认不自动隐藏旧正文；手动归档需再次确认。</p>';
     $('#shiyi-start',el).value=cfg.start;$('#shiyi-end',el).value=cfg.end;$('#shiyi-year',el).value=cfg.storyYear||'';
-    const w=hostDocument.createElement('div');w.innerHTML='<label>档案记忆模式<select id="weave-mode"><option value="archive">仅归档</option><option value="compact">精简记忆</option><option value="smart">智能记忆</option><option value="deep">深度记忆</option></select></label><label>记忆运行模式<select id="summary-mode"><option value="auto">智能自动（推荐）</option><option value="local">本地超长记忆</option><option value="enhanced">增强超长记忆</option><option value="legacy">简约模式 · 古法总结</option></select></label><label>检索引擎<select id="weave-engine"><option value="hybrid">凝忆 · BM25 + 实体 + 余温</option><option value="classic">原版检索</option></select></label><label>记忆注入预算（估算 Token）<input id="weave-budget" type="number" min="200" max="12000"></label><label><input id="weave-adaptive" type="checkbox"> 自适应预算（凝忆模式，上限为上述预算）</label><p>当前召回：'+(resultForChat?.selected?.length||0)+' 条；估算 '+(resultForChat?.estimate||0)+' Tokens。动态模式包含摘要与档案；旧版模式仅限制档案。摘要召回：'+(resultForChat?.summaries?.length||0)+' 条；显式剧情因果：'+(resultForChat?.causalCount||0)+' 条。</p>';el.append(w);const auto=hostDocument.createElement('label');auto.innerHTML='<input type="checkbox" id="auto-hide"> 自动隐藏已确认的旧 AI 正文（实验；默认关闭）';w.append(auto);const ve=hostDocument.createElement('div');ve.innerHTML='<label><input id="vector-enabled" type="checkbox"> 可选向量检索（剧情将发送到指定服务）</label><label><input id="vector-migration" type="checkbox"> 后台补全历史摘要向量（可能产生 API 费用，默认关闭）</label><label>完整 Embedding URL<input id="vector-url" type="url"></label><label>模型<input id="vector-model"></label><label>API Key（仅本次浏览器会话，重开 TT 后可能需重填）<input id="vector-key" type="password" autocapitalize="none" autocomplete="off" spellcheck="false"></label>';w.append(ve);const guide=hostDocument.createElement('details');guide.innerHTML='<summary>免费向量 API 获取指南</summary><p>硅基流动提供免费模型的情况以官方价格页为准。启用后剧情文本将发送至服务商。</p><p><a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener noreferrer">获取 API Key</a> · <a href="https://siliconflow.cn/pricing" target="_blank" rel="noopener noreferrer">模型价格</a> · <a href="https://siliconflow.readme.io/reference/createembedding" target="_blank" rel="noopener noreferrer">接口文档</a></p><p>注册、创建密钥、复制到上方，保存设置。</p>';const fill=hostDocument.createElement('button');fill.type='button';fill.textContent='填入硅基流动 BGE-M3 配置';fill.onclick=()=>{$('#vector-url',el).value='https://api.siliconflow.cn/v1/embeddings';$('#vector-model',el).value='BAAI/bge-m3';};guide.append(fill);w.append(guide);const layer=hostDocument.createElement('label');layer.innerHTML='<input type="checkbox" id="memory-layers"> 章节索引与关联召回（实验，保留原始摘要）';w.append(layer);$('#memory-layers',el).checked=cfg.layers;$('#vector-enabled',el).checked=cfg.vectorEnabled;$('#vector-migration',el).checked=cfg.vectorMigration;$('#vector-url',el).value=cfg.vectorUrl;$('#vector-model',el).value=cfg.vectorModel;$('#vector-key',el).value=sessionStorage.getItem('capricorn-vector-key')||'';const vs=hostDocument.createElement('p');vs.textContent=vectorHealth.info({...config(),vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})+"；"+migration.info()+"；向量通道："+(vectorLane.busy()?"忙碌":"空闲")+"；"+vector.info()+"；"+retrieval.info();w.append(vs);$('#auto-hide',el).checked=cfg.autoHide;$('#weave-engine',el).value=cfg.engine;$('#weave-adaptive',el).checked=cfg.adaptive;const inspect=hostDocument.createElement('details');const caption=hostDocument.createElement('summary');caption.textContent='查看最近一次准备注入的记忆与召回原因';const pre=hostDocument.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent='召回阶段：'+(resultForChat?.recallStage||'—')+'；证据等级：'+({strong:'较强',limited:'有限',weak:'较弱',none:'无'}[resultForChat?.recallConfidence]||'—')+'\n'+(resultForChat?.details||[]).map(x=>x.id+'：'+x.reason+(x.group?' ['+x.group+']':'')+(x.importance?' · '+({high:'重点',significant:'结构化线索',normal:'常规',low:'简略'}[x.importance]||x.importance):'')+(x.priorityReasons?.length?'（'+x.priorityReasons.join('、')+'）':'')+(x.compressed?' · 分级摘录':'')).join('\n')+'\n\n'+(resultForChat?.content||(recentResult?'认知、状态、剧情阶段或来源已变化，请重新生成后查看':'暂无'));inspect.append(caption,pre);w.append(inspect);$('#summary-mode',el).value=cfg.summaryMode==='unified'?(cfg.vectorEnabled?'enhanced':'local'):cfg.summaryMode;$('#weave-mode',el).value=cfg.weaveMode;$('#weave-budget',el).value=cfg.weaveBudget;const kindsWrap=hostDocument.createElement('div');kindsWrap.className='shiyi-kind-section';const kindsTitle=hostDocument.createElement('div');kindsTitle.className='shiyi-kind-title';kindsTitle.textContent='档案召回类别';const kindsGrid=hostDocument.createElement('div');kindsGrid.className='shiyi-kind-grid';for(const k of kinds){const label=hostDocument.createElement('label');label.className='shiyi-kind-chip';const c=hostDocument.createElement('input');c.type='checkbox';c.value=k;c.checked=cfg.weaveKinds.includes(k);c.dataset.weaveKind='1';const span=hostDocument.createElement('span');span.textContent=k;label.append(c,span);kindsGrid.append(label);}kindsWrap.append(kindsTitle,kindsGrid);w.append(kindsWrap);
+    const w=hostDocument.createElement('div');w.innerHTML='<label>档案记忆模式<select id="weave-mode"><option value="archive">仅归档</option><option value="compact">精简记忆</option><option value="smart">智能记忆</option><option value="deep">深度记忆</option></select></label><label>记忆运行模式<select id="summary-mode"><option value="auto">智能自动（推荐）</option><option value="local">本地超长记忆</option><option value="enhanced">增强超长记忆</option><option value="legacy">简约模式 · 古法总结</option></select></label><label>检索引擎<select id="weave-engine"><option value="hybrid">凝忆 · BM25 + 实体 + 余温</option><option value="classic">原版检索</option></select></label><label>记忆注入预算（估算 Token）<input id="weave-budget" type="number" min="200" max="12000"></label><label><input id="weave-adaptive" type="checkbox"> 自适应预算（凝忆模式，上限为上述预算）</label><p>当前召回：'+(resultForChat?.selected?.length||0)+' 条；估算 '+(resultForChat?.estimate||0)+' Tokens。动态模式包含摘要与档案；旧版模式仅限制档案。摘要召回：'+(resultForChat?.summaries?.length||0)+' 条；显式剧情因果：'+(resultForChat?.causalCount||0)+' 条。</p>';el.append(w);const auto=hostDocument.createElement('label');auto.innerHTML='<input type="checkbox" id="auto-hide"> 自动隐藏已确认的旧 AI 正文（实验；默认关闭）';w.append(auto);const ve=hostDocument.createElement('div');ve.innerHTML='<label><input id="vector-enabled" type="checkbox"> 可选向量检索（剧情将发送到指定服务）</label><label><input id="vector-migration" type="checkbox"> 后台补全历史摘要向量（可能产生 API 费用，默认关闭）</label><label>完整 Embedding URL<input id="vector-url" type="url"></label><label>模型<input id="vector-model"></label><label>API Key<input id="vector-key" type="password" autocapitalize="none" autocomplete="off" spellcheck="false"></label><label><input id="vector-remember" type="checkbox"> 在此设备记住 API Key（本机浏览器存储，非加密；不进入聊天或备份）</label>';w.append(ve);const guide=hostDocument.createElement('details');guide.innerHTML='<summary>免费向量 API 获取指南</summary><p>硅基流动提供免费模型的情况以官方价格页为准。启用后剧情文本将发送至服务商。</p><p><a href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noopener noreferrer">获取 API Key</a> · <a href="https://siliconflow.cn/pricing" target="_blank" rel="noopener noreferrer">模型价格</a> · <a href="https://siliconflow.readme.io/reference/createembedding" target="_blank" rel="noopener noreferrer">接口文档</a></p><p>注册、创建密钥、复制到上方，保存设置。</p>';const fill=hostDocument.createElement('button');fill.type='button';fill.textContent='填入硅基流动 BGE-M3 配置';fill.onclick=()=>{$('#vector-url',el).value='https://api.siliconflow.cn/v1/embeddings';$('#vector-model',el).value='BAAI/bge-m3';};guide.append(fill);w.append(guide);const layer=hostDocument.createElement('label');layer.innerHTML='<input type="checkbox" id="memory-layers"> 章节索引与关联召回（实验，保留原始摘要）';w.append(layer);$('#memory-layers',el).checked=cfg.layers;$('#vector-enabled',el).checked=cfg.vectorEnabled;$('#vector-migration',el).checked=cfg.vectorMigration;$('#vector-url',el).value=cfg.vectorUrl;$('#vector-model',el).value=cfg.vectorModel;$('#vector-key',el).value=credentials.get(config().vectorUrl).key;const keyInput=$('#vector-key',el),rememberInput=$('#vector-remember',el),urlInput=$('#vector-url',el);
+    let editedScope=credentialScope(cfg.vectorUrl);
+    const initialCredential=credentials.get(cfg.vectorUrl);
+    keyInput.value=initialCredential.key||credentials.legacy();
+    rememberInput.checked=initialCredential.remember;
+    const credentialNote=hostDocument.createElement('p');
+    credentialNote.textContent=initialCredential.key?(initialCredential.remember?'已在当前设备保存密钥':'当前会话已有密钥'):(keyInput.value?'检测到旧会话密钥，请核对接口后保存':'当前接口未保存密钥');
+    ve.append(credentialNote);
+    const syncCredential=()=>{
+      const scope=credentialScope(urlInput.value);
+      if(scope===editedScope)return;
+      editedScope=scope;
+      const current=credentials.get(urlInput.value);
+      keyInput.value=current.key;rememberInput.checked=current.remember;
+      credentialNote.textContent=current.key?'已读取此接口的独立密钥':'已切换接口，请填写对应密钥';
+    };
+    urlInput.addEventListener('change',syncCredential);
+    fill.addEventListener('click',syncCredential);
+    const vs=hostDocument.createElement('p');vs.textContent=vectorHealth.info({...config(),vectorKey:credentials.get(config().vectorUrl).key})+"；"+migration.info()+"；向量通道："+(vectorLane.busy()?"忙碌":"空闲")+"；"+vector.info()+"；"+retrieval.info();w.append(vs);$('#auto-hide',el).checked=cfg.autoHide;$('#weave-engine',el).value=cfg.engine;$('#weave-adaptive',el).checked=cfg.adaptive;const inspect=hostDocument.createElement('details');const caption=hostDocument.createElement('summary');caption.textContent='查看最近一次准备注入的记忆与召回原因';const pre=hostDocument.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent='召回阶段：'+(resultForChat?.recallStage||'—')+'；证据等级：'+({strong:'较强',limited:'有限',weak:'较弱',none:'无'}[resultForChat?.recallConfidence]||'—')+'\n'+(resultForChat?.details||[]).map(x=>x.id+'：'+x.reason+(x.group?' ['+x.group+']':'')+(x.importance?' · '+({high:'重点',significant:'结构化线索',normal:'常规',low:'简略'}[x.importance]||x.importance):'')+(x.priorityReasons?.length?'（'+x.priorityReasons.join('、')+'）':'')+(x.compressed?' · 分级摘录':'')).join('\n')+'\n\n'+(resultForChat?.content||(recentResult?'认知、状态、剧情阶段或来源已变化，请重新生成后查看':'暂无'));inspect.append(caption,pre);w.append(inspect);$('#summary-mode',el).value=cfg.summaryMode==='unified'?(cfg.vectorEnabled?'enhanced':'local'):cfg.summaryMode;$('#weave-mode',el).value=cfg.weaveMode;$('#weave-budget',el).value=cfg.weaveBudget;const kindsWrap=hostDocument.createElement('div');kindsWrap.className='shiyi-kind-section';const kindsTitle=hostDocument.createElement('div');kindsTitle.className='shiyi-kind-title';kindsTitle.textContent='档案召回类别';const kindsGrid=hostDocument.createElement('div');kindsGrid.className='shiyi-kind-grid';for(const k of kinds){const label=hostDocument.createElement('label');label.className='shiyi-kind-chip';const c=hostDocument.createElement('input');c.type='checkbox';c.value=k;c.checked=cfg.weaveKinds.includes(k);c.dataset.weaveKind='1';const span=hostDocument.createElement('span');span.textContent=k;label.append(c,span);kindsGrid.append(label);}kindsWrap.append(kindsTitle,kindsGrid);w.append(kindsWrap);
     const modeSelect=$('#summary-mode',el);const modeLabel=modeSelect.closest('label');w.prepend(modeLabel);const modeHint=hostDocument.createElement('p');modeLabel.after(modeHint);const adviceLabel=hostDocument.createElement("label"),advice=hostDocument.createElement("input");advice.type="checkbox";advice.checked=cfg.modeAdvice;adviceLabel.append(advice," 智能模式切换建议");modeHint.after(adviceLabel);const advancedIds=['weave-engine','weave-adaptive','auto-hide','memory-layers'];const updateMode=()=>{const simple=modeSelect.value==='legacy',local=modeSelect.value==='local';for(const id of advancedIds)$('#'+id,el).closest('label').hidden=simple;ve.hidden=simple||local;guide.hidden=simple||local;vs.hidden=simple||local;modeHint.textContent=modeSelect.value==='auto'?'自动：小规模古法，超预算后本地超长；向量可选。':simple?'古法总结：完整世界书 + 档案检索，不调用向量服务。':local?'本地超长：使用已有摘要和本地索引。':'增强超长：配置并启用向量服务后增强召回。';};modeSelect.addEventListener('change',updateMode);updateMode();
     if (resultForChat?.knowledgeEvidence?.length) {
       appendMemoryProvenance(hostDocument, inspect, () => {
@@ -1670,28 +1690,39 @@ export async function startMemory(shared) {
     pause.onclick=()=>{check(settingsChat);migration.pause(true);};
     resume.onclick=()=>{check(settingsChat);vectorHealth.reset();vector.reset();migration.resume();};
     const probe=hostDocument.createElement('button');probe.type='button';probe.textContent='测试向量连接';
-    const probeResult=hostDocument.createElement('p');probeResult.setAttribute('role','status');
+    const modelsProbe=hostDocument.createElement('button');modelsProbe.type='button';modelsProbe.textContent='诊断模型列表';
+    const probeResult=hostDocument.createElement('pre');probeResult.className='shiyi-vector-diagnostic';probeResult.setAttribute('role','status');
+    const copyDiagnostic=hostDocument.createElement('button');copyDiagnostic.type='button';copyDiagnostic.textContent='复制脱敏诊断';copyDiagnostic.disabled=true;
+    copyDiagnostic.onclick=async()=>{
+      try{await hostWindow.navigator.clipboard.writeText(probeResult.textContent);notice('诊断已复制');}
+      catch{const range=hostDocument.createRange();range.selectNodeContents(probeResult);const selection=hostWindow.getSelection();selection.removeAllRanges();selection.addRange(range);notice('请长按复制已选诊断文字');}
+    };
     let probeController;
-    probe.onclick=async()=>{
+    const runProbe=async kind=>{
       if(probeController)return;
       check(settingsChat);
-      const candidate={vectorUrl:$('#vector-url',el).value.trim(),vectorModel:$('#vector-model',el).value.trim(),vectorKey:normalizeVectorKey($('#vector-key',el).value)};
-      if(!candidate.vectorUrl||!candidate.vectorModel){probeResult.textContent='请填写接口地址和模型';return;}
+      syncCredential();
+      const candidate={vectorUrl:urlInput.value.trim(),vectorModel:$('#vector-model',el).value.trim(),vectorKey:keyInput.value};
+      if(!candidate.vectorUrl||!candidate.vectorModel){probeResult.textContent='请填写接口地址和模型';copyDiagnostic.disabled=true;return;}
       const release=vectorLane.acquire('probe');
-      if(!release){probeResult.textContent='向量通道忙碌，请稍后再试';return;}
-      if(!vectorLane.beginRequest(release)){release();probeResult.textContent='请求限速，请稍后再试';return;}
+      if(!release){probeResult.textContent='向量通道忙碌，请稍后再试';copyDiagnostic.disabled=true;return;}
+      if(!vectorLane.beginRequest(release)){release();probeResult.textContent='请求限速，请稍后再试';copyDiagnostic.disabled=true;return;}
       const controller=new AbortController();probeController=controller;
       const timeout=setTimeout(()=>controller.abort(),12000);
-      probe.disabled=true;probeResult.textContent='正在测试（仅发送固定测试文字，不发送剧情）…';
-      try {
-        const vectors=await embedBatch(['Capricorn connection test'],candidate,controller.signal);
-        if(probeResult.isConnected)probeResult.textContent='连接成功 · '+vectors[0].length+' 维 · 请保存设置后开始补全';
-      }catch(e){
-        if(probeResult.isConnected)probeResult.textContent=vectorFailure(e)+(controller.signal.aborted?'（超时）':'');
-      }finally{clearTimeout(timeout);release();probeController=undefined;probe.disabled=false;}
+      probe.disabled=modelsProbe.disabled=copyDiagnostic.disabled=true;
+      probeResult.textContent=kind==='models'?'正在检查模型列表（不发送剧情）…':'正在测试（仅发送固定测试文字，不发送剧情）…';
+      try{
+        const result=await diagnoseVector(candidate,controller.signal,kind);
+        if(probeResult.isConnected){
+          probeResult.textContent=result.report+'\n密钥保存模式：'+(rememberInput.checked?'拟保存到本机':'仅当前会话')+(result.ok?'\n请保存设置后开始补全':'');
+          copyDiagnostic.disabled=false;
+        }
+      }finally{clearTimeout(timeout);release();probeController=undefined;probe.disabled=modelsProbe.disabled=false;}
     };
-    ve.append(probe,probeResult,estimate,pause,resume,usage);
-    const progressTimer=setInterval(()=>{if(vs.isConnected&&!hostDocument.hidden)vs.textContent=vectorHealth.info({...config(),vectorKey:sessionStorage.getItem('capricorn-vector-key')||''})+"；"+migration.info()+"；向量通道："+(vectorLane.busy()?"忙碌":"空闲")+"；"+vector.info()+"；"+retrieval.info();},1000);
+    probe.onclick=()=>void runProbe('embedding');
+    modelsProbe.onclick=()=>void runProbe('models');
+    ve.append(probe,modelsProbe,probeResult,copyDiagnostic,estimate,pause,resume,usage);
+    const progressTimer=setInterval(()=>{if(vs.isConnected&&!hostDocument.hidden)vs.textContent=vectorHealth.info({...config(),vectorKey:credentials.get(config().vectorUrl).key})+"；"+migration.info()+"；向量通道："+(vectorLane.busy()?"忙碌":"空闲")+"；"+vector.info()+"；"+retrieval.info();},1000);
     let result;try{result=await modal('拾忆 · 设置',el,[{label:'取消',value:false},{label:'保存',value:true,kind:'primary'}]);}finally{clearInterval(progressTimer);probeController?.abort();}
     if(!result)return;
     try{
@@ -1711,16 +1742,15 @@ export async function startMemory(shared) {
         weaveMode:$('#weave-mode',el).value,
         weaveBudget:Math.max(200,Math.min(12000,Number($('#weave-budget',el).value)||1800)),
         weaveKinds:[...el.querySelectorAll('[data-weave-kind]:checked')].map(c=>c.value),
-      },$('#vector-key',el).value);
+      },keyInput.value,rememberInput.checked);
       setViewpoint(settingsChat,viewpoint);
       notice('设置已保存到当前聊天');
     }catch(e){error(e);}
   }
-  async function saveSettings(id,settings,key){
+  async function saveSettings(id,settings,key,remember=false){
     return serial(async()=>{
       check(id);
       const before=vars().shiyi_v01||{},previousMode=config(before).summaryMode;
-      const previousKey=sessionStorage.getItem('capricorn-vector-key');
       const next={...config(before),...settings};
       const project=!generation;
       let touched=false;
@@ -1732,7 +1762,7 @@ export async function startMemory(shared) {
         check(id);
         touched=true;
         saveVars({...vars().shiyi_v01,settings:next});
-        if(key!==undefined)sessionStorage.setItem('capricorn-vector-key',normalizeVectorKey(key));
+        if(key!==undefined){credentials.save(next.vectorUrl,key,remember);credentials.clearLegacy();}
       }catch(e){
         if(identity()===id&&!state.disposed){
           if(touched){
@@ -1740,17 +1770,12 @@ export async function startMemory(shared) {
             if(hasOwn(before,'settings'))restored.settings=before.settings;
             else delete restored.settings;
             saveVars(restored);
-            if(previousKey===null)sessionStorage.removeItem('capricorn-vector-key');
-            else sessionStorage.setItem('capricorn-vector-key',previousKey);
           }
           if(project)try{await prepareMemoryRoute(id,getMessages(),undefined,false,config(before));}catch(rollbackError){error(rollbackError);}
         }
         throw e;
       }
       if(next.summaryMode!==previousMode||next.engine!==config(before).engine)retrieval.stop();
-      if(next.summaryMode!==previousMode||!next.vectorEnabled||next.engine!=='hybrid'||
-        next.vectorUrl!==before.settings?.vectorUrl||next.vectorModel!==before.settings?.vectorModel||
-        key!==undefined&&key!==previousKey)vector.reset();
       vectorHealth.reset();vector.reset();migration.reset();migrationScope="";
       archiveRevision++;
     });

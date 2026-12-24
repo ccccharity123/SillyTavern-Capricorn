@@ -4029,3 +4029,14 @@ body:has(.shiyi-overlay, .cap-dialog-overlay) > .si-edge-handle {
   pointer-events: none !important;
 }
 .shiyi-dialog #vector-key { font-size: 16px; }
+
+/* Scoped readable diagnostic report on narrow mobile dialogs. */
+.shiyi-dialog .shiyi-vector-diagnostic {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.shiyi-dialog .shiyi-vector-diagnostic:empty { display: none; }

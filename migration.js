@@ -3,7 +3,7 @@ const checkpointBatchSize = 64;
 const maximumTextBytes = 16384;
 const encoder = new TextEncoder();
 
-// Keep legacy cache keys readable. Credentials are session data and never part of the key.
+// Keep legacy cache keys readable. Credentials are never part of the index key.
 export function vectorScope(scope, config) {
   return JSON.stringify([scope, config.vectorUrl, config.vectorModel]);
 }
@@ -39,11 +39,16 @@ export function normalizeVectorKey(value) {
   return String(value || '').trim().replace(/^Bearer\s+/i, '').trim();
 }
 
-export async function embedBatch(texts, config, signal, onRequest) {
-  const url = new URL(String(config.vectorUrl || '').trim());
+export function vectorEndpoint(value) {
+  const url = new URL(String(value || '').trim());
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash) throw Error('无效向量接口');
   // Accept the common OpenAI-compatible base address without guessing other routes.
   if (/\/v1\/?$/.test(url.pathname)) url.pathname = url.pathname.replace(/\/$/, '') + '/embeddings';
+  return url;
+}
+
+export async function embedBatch(texts, config, signal, onRequest, diagnostic) {
+  const url = vectorEndpoint(config.vectorUrl);
   const key = normalizeVectorKey(config.vectorKey);
   signal?.throwIfAborted();
   onRequest?.();
@@ -57,6 +62,7 @@ export async function embedBatch(texts, config, signal, onRequest) {
     body: JSON.stringify({ model: String(config.vectorModel || '').trim(), input: texts }),
     signal,
   });
+  if (diagnostic) await diagnostic(response, key);
   if (!response.ok) {
     const error = Error(`HTTP ${response.status}`);
     error.status = response.status;

@@ -1,4 +1,4 @@
-import { authoritativePayloads } from './legacy-content.js?v=4.8.9';
+import { authoritativePayloads } from './legacy-content.js?v=4.8.10';
 import { hasOwn, lastItem } from './compat.js';
 import {threadStatus} from './thread-status.js?v=4.8.0-rc.21';
 import {explicitEventPhase,explicitMoment,phaseLabel} from './event-phase.js?v=4.8.0-rc.20';

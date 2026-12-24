@@ -75,6 +75,7 @@ test('launcher protections are scoped to Capricorn and settings probe sends fixe
  const memory=readFileSync(new URL('../memory.js',import.meta.url),'utf8');
  assert.match(css,/button\.cap-island,[\s\S]*?content: normal !important/);
  assert.ok(css.includes('#shiyi-dock:not(.shiyi-collapsed) > button.shiyi-orb { display: none !important; }'));
- assert.match(memory,/embedBatch\(\['Capricorn connection test'\]/);
+ assert.match(memory,/diagnoseVector\(candidate,controller.signal,kind\)/);
+ assert.match(readFileSync(new URL('../vector-diagnostic.js',import.meta.url),'utf8'),/Capricorn connection test/);
  assert.match(memory,/probeController\?\.abort\(\)/);
 });
